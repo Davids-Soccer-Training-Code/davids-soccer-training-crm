@@ -41,7 +41,7 @@ import {
   type PayrollMemo,
 } from './payroll-utils';
 
-type View = 'month' | 'week' | 'day';
+type View = 'all' | 'month' | 'week' | 'day';
 
 interface PayrollData {
   coaches: PayrollCoach[];
@@ -57,7 +57,7 @@ export default function PayrollPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const [view, setView] = useState<View>('month');
+  const [view, setView] = useState<View>('all');
   const [anchor, setAnchor] = useState(azToday());
   const [coachFilter, setCoachFilter] = useState<'all' | number>('all');
 
@@ -125,7 +125,11 @@ export default function PayrollPage() {
   let periodStart: string;
   let periodEnd: string;
   let periodLabel: string;
-  if (view === 'month') {
+  if (view === 'all') {
+    periodStart = '0000-01-01';
+    periodEnd = '9999-12-31';
+    periodLabel = 'All history';
+  } else if (view === 'month') {
     periodStart = monthStart(anchor);
     periodEnd = addMonths(anchor, 1);
     periodLabel = formatMonth(periodStart);
@@ -148,19 +152,26 @@ export default function PayrollPage() {
     else setAnchor(addDays(anchor, direction));
   }
 
+  // Every week a coach has work in, newest first.
+  const weeksWorked = (coachId: number) =>
+    Array.from(new Set(lines.filter((l) => l.coach_id === coachId).map((l) => mondayOf(l.day)))).sort().reverse();
+
+  // The weeks a coach's card lists (and the header summary covers).
+  const weeksFor = (coachId: number) =>
+    view === 'all' ? weeksWorked(coachId) : view === 'month' ? weeksOverlappingMonth(periodStart) : [mondayOf(periodStart)];
+
   // Header summary for the period: owed from the sessions in it, and for the
   // weeks it covers, how much of that has been marked paid.
-  const periodWeeks = view === 'month' ? weeksOverlappingMonth(periodStart) : [mondayOf(periodStart)];
   let periodOwed = 0;
   let weeksPaid = 0;
   let weeksUnpaid = 0;
   for (const coach of visibleCoaches) {
     periodOwed += sumPayout(linesBetween(coach.id, periodStart, periodEnd));
-    for (const week of periodWeeks) {
-      const owed = sumPayout(linesBetween(coach.id, week, addDays(week, 7)));
+    for (const week of weeksFor(coach.id)) {
       const memo = memos.get(memoKey(coach.id, 'week', week));
       if (memo?.paid) weeksPaid += memo.amount_paid ?? 0;
-      else weeksUnpaid += owed;
+      // Only sessions already held are owed; booked ones aren't due yet.
+      else weeksUnpaid += sumPayout(linesBetween(coach.id, week, addDays(week, 7)).filter((l) => l.day <= today));
     }
   }
 
@@ -186,15 +197,16 @@ export default function PayrollPage() {
           {data.coaches.map((c) => <MenuItem key={c.id} value={c.id}>{c.name}</MenuItem>)}
         </TextField>
         <ToggleButtonGroup size="small" exclusive value={view} onChange={(_, v) => v && setView(v)}>
+          <ToggleButton value="all">All</ToggleButton>
           <ToggleButton value="month">Month</ToggleButton>
           <ToggleButton value="week">Week</ToggleButton>
           <ToggleButton value="day">Day</ToggleButton>
         </ToggleButtonGroup>
-        <Box sx={{ display: 'flex', gap: 0.5 }}>
+        {view !== 'all' && <Box sx={{ display: 'flex', gap: 0.5 }}>
           <Button size="small" onClick={() => step(-1)}>◀ Prev</Button>
           <Button size="small" onClick={() => setAnchor(azToday())}>Today</Button>
           <Button size="small" onClick={() => step(1)}>Next ▶</Button>
-        </Box>
+        </Box>}
       </Box>
 
       <Card variant="outlined" sx={{ mb: 2, bgcolor: 'action.hover' }}>
@@ -202,7 +214,7 @@ export default function PayrollPage() {
           <Box>
             <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>{periodLabel}</Typography>
             <Typography variant="body2" color="text.secondary">
-              Owed for this {view}: <b>{money(periodOwed)}</b>
+              {view === 'all' ? 'Owed all time' : `Owed for this ${view}`}: <b>{money(periodOwed)}</b>
             </Typography>
           </Box>
           {view !== 'day' && (
@@ -212,7 +224,7 @@ export default function PayrollPage() {
                 Still owed {money(weeksUnpaid)}
               </Typography>
               {view === 'month' && (
-                <Typography variant="caption" color="text.secondary">across the {periodWeeks.length} weeks touching this month</Typography>
+                <Typography variant="caption" color="text.secondary">across the weeks touching this month</Typography>
               )}
             </Box>
           )}
@@ -222,7 +234,7 @@ export default function PayrollPage() {
       {coachesWithWork.length === 0 && unassigned.length === 0 && (
         <Card variant="outlined">
           <CardContent sx={{ textAlign: 'center', py: 5 }}>
-            <Typography color="text.secondary">No coach sessions this {view}.</Typography>
+            <Typography color="text.secondary">No coach sessions {view === 'all' ? 'yet' : `this ${view}`}.</Typography>
           </CardContent>
         </Card>
       )}
@@ -256,11 +268,12 @@ export default function PayrollPage() {
                 </Box>
                 <Divider sx={{ my: 1 }} />
 
-                {view === 'month' ? (
-                  <MonthWeeks
+                {view === 'month' || view === 'all' ? (
+                  <WeekRows
                     coachId={coach.id}
                     coachName={coach.name}
-                    monthStartStr={periodStart}
+                    weeks={weeksFor(coach.id)}
+                    monthHeaders={view === 'all'}
                     linesBetween={linesBetween}
                     memos={memos}
                     today={today}
@@ -301,7 +314,7 @@ export default function PayrollPage() {
           );
         })}
 
-        {unassigned.length > 0 && coachFilter === 'all' && (
+        {unassigned.length > 0 && coachFilter === 'all' && view !== 'all' && (
           <Card variant="outlined" sx={{ borderColor: 'warning.main' }}>
             <CardContent>
               <Typography variant="subtitle1" sx={{ fontWeight: 600, color: 'warning.main' }}>
@@ -316,7 +329,7 @@ export default function PayrollPage() {
         )}
       </Box>
 
-      {view === 'month' && <AllTime coaches={visibleCoaches} lines={lines} memos={data.memos} today={today} />}
+      {(view === 'month' || view === 'all') && <AllTime coaches={visibleCoaches} lines={lines} memos={data.memos} today={today} />}
     </Box>
   );
 }
@@ -377,10 +390,12 @@ function LineList({ lines, showDate, hidePayout = false }: { lines: DatedLine[];
   );
 }
 
-interface MonthWeeksProps {
+interface WeekRowsProps {
   coachId: number;
   coachName: string;
-  monthStartStr: string;
+  weeks: string[];
+  /** Label each new month (for the long all-history list). */
+  monthHeaders: boolean;
   linesBetween: (coachId: number | null, start: string, end: string) => DatedLine[];
   memos: Map<string, PayrollMemo>;
   today: string;
@@ -388,18 +403,25 @@ interface MonthWeeksProps {
   onQuickPaid: (staffId: number, week: string, owed: number) => void;
 }
 
-/** One row per week touching the month, with its pay status. */
-function MonthWeeks({ coachId, coachName, monthStartStr, linesBetween, memos, today, onOpenWeek, onQuickPaid }: MonthWeeksProps) {
+/** One row per week, with its pay status. */
+function WeekRows({ coachId, coachName, weeks, monthHeaders, linesBetween, memos, today, onOpenWeek, onQuickPaid }: WeekRowsProps) {
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
-      {weeksOverlappingMonth(monthStartStr).map((week) => {
+      {weeks.map((week, i) => {
         const weekLines = linesBetween(coachId, week, addDays(week, 7));
         const owed = sumPayout(weekLines);
         const memo = memos.get(memoKey(coachId, 'week', week));
         if (weekLines.length === 0 && !memo) return null;
         const started = week <= today;
+        const newMonth = monthHeaders && (i === 0 || weeks[i - 1].slice(0, 7) !== week.slice(0, 7));
         return (
-          <Box key={week} sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+          <Box key={week}>
+          {newMonth && (
+            <Typography variant="overline" color="text.secondary" sx={{ display: 'block', mt: i === 0 ? 0 : 1, lineHeight: 2 }}>
+              {formatMonth(monthStart(week))}
+            </Typography>
+          )}
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
             <Button size="small" onClick={() => onOpenWeek(week)} sx={{ textTransform: 'none', minWidth: 0, px: 0.5 }}>
               {formatWeekRange(week)}
             </Button>
@@ -419,6 +441,7 @@ function MonthWeeks({ coachId, coachName, monthStartStr, linesBetween, memos, to
             ) : (
               <Chip label="Upcoming" size="small" variant="outlined" sx={{ height: 22 }} />
             )}
+          </Box>
           </Box>
         );
       })}

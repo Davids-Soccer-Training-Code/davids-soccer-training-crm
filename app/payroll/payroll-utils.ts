@@ -125,3 +125,38 @@ export function sumPayout(lines: PayLine[]): number {
 export function sameMoney(a: number, b: number): boolean {
   return Math.round(a * 100) === Math.round(b * 100);
 }
+
+function shortMoney(value: number): string {
+  return Number.isInteger(Math.round(value * 100) / 100) ? `$${Math.round(value)}` : `$${value.toFixed(2)}`;
+}
+
+/** Who a pay line was for, as it should read in a payment memo. */
+function memoLabel(line: PayLine): string {
+  if (line.kind === 'group') return 'Group';
+  if (line.player_names.length > 0) return line.player_names.join(' & ');
+  return line.kind === 'first' ? `${line.parent_name} trial` : line.parent_name;
+}
+
+/**
+ * One-line text to paste into a Zelle/Venmo memo, e.g.
+ * "Tyrone Oct 5–11: Liam x2 $50, Ethan $32.50, Group x2 $80 = $162.50".
+ * Lines for the same player are combined, in the order they first appeared.
+ */
+export function paymentMemoText(coachName: string, weekStart: string, lines: PayLine[]): string {
+  const byLabel = new Map<string, { count: number; payout: number }>();
+  for (const line of lines) {
+    const label = memoLabel(line);
+    const entry = byLabel.get(label) ?? { count: 0, payout: 0 };
+    entry.count += 1;
+    entry.payout += line.payout;
+    byLabel.set(label, entry);
+  }
+  const parts = Array.from(byLabel, ([label, { count, payout }]) =>
+    `${label}${count > 1 ? ` x${count}` : ''} ${shortMoney(payout)}`
+  );
+  const end = addDays(weekStart, 6);
+  const range = weekStart.slice(0, 7) === end.slice(0, 7)
+    ? `${formatDay(weekStart, { month: 'short', day: 'numeric' })}–${Number(end.slice(8))}`
+    : `${formatDay(weekStart, { month: 'short', day: 'numeric' })}–${formatDay(end, { month: 'short', day: 'numeric' })}`;
+  return `${coachName.split(' ')[0]} ${range}: ${parts.join(', ')} = ${shortMoney(sumPayout(lines))}`;
+}

@@ -14,6 +14,10 @@ import TextField from '@mui/material/TextField';
 import MenuItem from '@mui/material/MenuItem';
 import ToggleButton from '@mui/material/ToggleButton';
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
+import IconButton from '@mui/material/IconButton';
+import Tooltip from '@mui/material/Tooltip';
+import ContentCopyIcon from '@mui/icons-material/ContentCopy';
+import CheckIcon from '@mui/icons-material/Check';
 import { MonthNoteEditor, WeekMemoEditor, saveMemo } from './MemoEditors';
 import {
   KIND_LABELS,
@@ -29,6 +33,7 @@ import {
   mondayOf,
   monthStart,
   money,
+  paymentMemoText,
   sumPayout,
   weeksOverlappingMonth,
   type PayLine,
@@ -254,6 +259,7 @@ export default function PayrollPage() {
                 {view === 'month' ? (
                   <MonthWeeks
                     coachId={coach.id}
+                    coachName={coach.name}
                     monthStartStr={periodStart}
                     linesBetween={linesBetween}
                     memos={memos}
@@ -265,6 +271,14 @@ export default function PayrollPage() {
                   <LineList lines={coachLines} showDate={view === 'week'} />
                 )}
 
+                {view === 'week' && (
+                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mt: 1.5, p: 1, borderRadius: 1, border: 1, borderColor: 'divider' }}>
+                    <Typography variant="body2" sx={{ flex: 1, fontFamily: 'monospace', fontSize: '0.8rem' }}>
+                      {paymentMemoText(coach.name, periodStart, coachLines)}
+                    </Typography>
+                    <CopyMemoButton text={paymentMemoText(coach.name, periodStart, coachLines)} label="Copy for Zelle" />
+                  </Box>
+                )}
                 {view === 'week' && (
                   <WeekMemoEditor
                     staffId={coach.id}
@@ -307,6 +321,32 @@ export default function PayrollPage() {
   );
 }
 
+/** Copies a payment memo line to the clipboard, with a brief check mark. */
+function CopyMemoButton({ text, label }: { text: string; label?: string }) {
+  const [copied, setCopied] = useState(false);
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      window.prompt('Copy this memo:', text);
+    }
+  }
+
+  const icon = copied ? <CheckIcon fontSize="small" color="success" /> : <ContentCopyIcon fontSize="small" />;
+  return label ? (
+    <Button size="small" variant="outlined" startIcon={icon} onClick={copy} sx={{ whiteSpace: 'nowrap' }}>
+      {copied ? 'Copied' : label}
+    </Button>
+  ) : (
+    <Tooltip title={copied ? 'Copied' : `Copy for Zelle: ${text}`}>
+      <IconButton size="small" onClick={copy} sx={{ p: 0.25 }}>{icon}</IconButton>
+    </Tooltip>
+  );
+}
+
 function LineList({ lines, showDate, hidePayout = false }: { lines: DatedLine[]; showDate: boolean; hidePayout?: boolean }) {
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
@@ -339,6 +379,7 @@ function LineList({ lines, showDate, hidePayout = false }: { lines: DatedLine[];
 
 interface MonthWeeksProps {
   coachId: number;
+  coachName: string;
   monthStartStr: string;
   linesBetween: (coachId: number | null, start: string, end: string) => DatedLine[];
   memos: Map<string, PayrollMemo>;
@@ -348,7 +389,7 @@ interface MonthWeeksProps {
 }
 
 /** One row per week touching the month, with its pay status. */
-function MonthWeeks({ coachId, monthStartStr, linesBetween, memos, today, onOpenWeek, onQuickPaid }: MonthWeeksProps) {
+function MonthWeeks({ coachId, coachName, monthStartStr, linesBetween, memos, today, onOpenWeek, onQuickPaid }: MonthWeeksProps) {
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
       {weeksOverlappingMonth(monthStartStr).map((week) => {
@@ -368,6 +409,7 @@ function MonthWeeks({ coachId, monthStartStr, linesBetween, memos, today, onOpen
             {memo?.note && <Typography variant="caption" color="text.secondary" sx={{ fontStyle: 'italic' }}>“{memo.note}”</Typography>}
             <Box sx={{ flex: 1 }} />
             <Typography variant="body2" sx={{ fontWeight: 600 }}>{money(owed)}</Typography>
+            {weekLines.length > 0 && <CopyMemoButton text={paymentMemoText(coachName, week, weekLines)} />}
             {memo?.paid ? (
               <Chip label={`Paid ${money(memo.amount_paid ?? 0)}${memo.method ? ` · ${memo.method}` : ''}`} size="small" color="success" sx={{ height: 22 }} />
             ) : started ? (

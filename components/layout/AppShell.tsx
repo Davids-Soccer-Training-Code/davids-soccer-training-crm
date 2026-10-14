@@ -29,6 +29,7 @@ import SmsIcon from '@mui/icons-material/Sms';
 import FormatListBulletedIcon from '@mui/icons-material/FormatListBulleted';
 import PhoneAndroidIcon from '@mui/icons-material/PhoneAndroid';
 import BadgeIcon from '@mui/icons-material/Badge';
+import PaymentsIcon from '@mui/icons-material/Payments';
 import LogoutIcon from '@mui/icons-material/Logout';
 import useMediaQuery from '@mui/material/useMediaQuery';
 import { useTheme } from '@mui/material/styles';
@@ -40,6 +41,7 @@ const navItems = [
   { label: 'Contacts', href: '/contacts', icon: <PeopleIcon /> },
   { label: 'Customers', href: '/customers', icon: <StarIcon /> },
   { label: 'Staff', href: '/staff', icon: <BadgeIcon /> },
+  { label: 'Payroll', href: '/payroll', icon: <PaymentsIcon /> },
   { label: 'Sessions', href: '/sessions', icon: <EventIcon /> },
   { label: 'Group Sessions', href: '/group-sessions', icon: <GroupsIcon /> },
   { label: 'Packages', href: '/packages', icon: <CardGiftcardIcon /> },

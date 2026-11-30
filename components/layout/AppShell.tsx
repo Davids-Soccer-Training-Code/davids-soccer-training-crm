@@ -30,6 +30,7 @@ import FormatListBulletedIcon from '@mui/icons-material/FormatListBulleted';
 import PhoneAndroidIcon from '@mui/icons-material/PhoneAndroid';
 import BadgeIcon from '@mui/icons-material/Badge';
 import PaymentsIcon from '@mui/icons-material/Payments';
+import InsightsIcon from '@mui/icons-material/Insights';
 import LogoutIcon from '@mui/icons-material/Logout';
 import useMediaQuery from '@mui/material/useMediaQuery';
 import { useTheme } from '@mui/material/styles';
@@ -52,6 +53,7 @@ const navItems = [
   { label: 'Phone Lists', href: '/phone-lists', icon: <PhoneAndroidIcon /> },
   { label: 'Finance Goals', href: '/finance-goals', icon: <AccountBalanceWalletIcon /> },
   { label: 'Expenses', href: '/expenses', icon: <ReceiptLongIcon /> },
+  { label: 'KPI', href: '/kpi', icon: <InsightsIcon /> },
 ];
 
 export default function AppShell({ children }: { children: React.ReactNode }) {

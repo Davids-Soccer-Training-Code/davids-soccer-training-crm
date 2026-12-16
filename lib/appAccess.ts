@@ -4,6 +4,7 @@ import { sendEmail } from '@/lib/email';
 import {
   buildInviteEmail,
   generateTempPassword,
+  normalizeContact,
   TEMP_PASSWORD_TTL_DAYS,
   type AppAccessKind,
 } from '@/lib/appAccessCore';
@@ -71,29 +72,33 @@ export async function getAppAccess(kind: AppAccessKind, id: number): Promise<App
   };
 }
 
-/** Two enabled logins sharing an email or phone would make login ambiguous. */
+/**
+ * The training app matches a login against staff first, then parents, by email
+ * or phone, so a clash between ANY two holders (across kinds too) breaks login.
+ */
 async function assertNoClash(kind: AppAccessKind, subject: Subject) {
-  const email = subject.email?.trim().toLowerCase() || null;
-  const phone = (subject.phone ?? '').replace(/\D/g, '').slice(-10) || null;
-  const r =
-    kind === 'parent'
-      ? await query(
-          `SELECT name FROM crm_parents
-            WHERE app_enabled AND id <> $1
-              AND ((lower(email) = $2) OR ($3::text IS NOT NULL AND right(regexp_replace(coalesce(phone, ''), '\\D', '', 'g'), 10) = $3))
-            LIMIT 1`,
-          [subject.id, email, phone]
+  const { email, phone } = normalizeContact(subject.email, subject.phone);
+  if (!email && !phone) return;
+  const r = await query(
+    `SELECT name, kind FROM (
+       SELECT p.id, p.name, p.email, p.phone, 'parent' AS kind
+         FROM crm_parents p JOIN app_logins l ON l.crm_parent_id = p.id
+        WHERE p.app_enabled = true
+       UNION ALL
+       SELECT s.id, s.name, s.email, s.phone, 'staff' AS kind
+         FROM crm_staff s JOIN app_logins l ON l.crm_staff_id = s.id
+     ) h
+      WHERE NOT (h.kind = $1 AND h.id = $2)
+        AND (
+          ($3::text IS NOT NULL AND lower(trim(h.email)) = $3)
+          OR ($4::text IS NOT NULL AND right(regexp_replace(coalesce(h.phone, ''), '\\D', '', 'g'), 10) = $4)
         )
-      : await query(
-          `SELECT s.name FROM crm_staff s JOIN app_logins l ON l.crm_staff_id = s.id
-            WHERE s.id <> $1
-              AND ((lower(s.email) = $2) OR ($3::text IS NOT NULL AND right(regexp_replace(coalesce(s.phone, ''), '\\D', '', 'g'), 10) = $3))
-            LIMIT 1`,
-          [subject.id, email, phone]
-        );
+      LIMIT 1`,
+    [kind, subject.id, email, phone]
+  );
   if (r.rows[0]) {
     throw new AppAccessError(
-      `${r.rows[0].name} already has app access with this email or phone. Fix the duplicate first.`,
+      `${r.rows[0].name} (${r.rows[0].kind}) already has app access with this email or phone. Fix the duplicate first.`,
       409
     );
   }

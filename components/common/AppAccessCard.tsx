@@ -76,9 +76,11 @@ export default function AppAccessCard({ kind, id, email, compact = false }: Prop
       }
       if (!res.ok) {
         setNotice({ severity: 'error', text: errorText(body, 'Could not create the account.') });
+        await load();
         return;
       }
-      setStatus(body.status as Status);
+      if (body.status && typeof body.status === 'object') setStatus(body.status as Status);
+      else await load();
       if (body.emailSent) {
         setNotice({ severity: 'success', text: `Emailed a temporary password to ${email}.` });
       } else {

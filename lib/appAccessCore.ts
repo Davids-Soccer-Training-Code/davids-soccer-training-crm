@@ -11,6 +11,18 @@ export function parseKind(value: string): AppAccessKind | null {
   return value === 'parent' || value === 'staff' ? value : null;
 }
 
+/** Login matching is by lower(trim(email)) or the last 10 phone digits. */
+export function normalizeContact(
+  email: string | null,
+  phone: string | null
+): { email: string | null; phone: string | null } {
+  const digits = (phone ?? '').replace(/\D/g, '');
+  return {
+    email: (email ?? '').trim().toLowerCase() || null,
+    phone: digits.length >= 10 ? digits.slice(-10) : null,
+  };
+}
+
 export function generateTempPassword(): string {
   let out = '';
   for (let i = 0; i < TEMP_PASSWORD_LENGTH; i++) {

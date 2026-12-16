@@ -4,6 +4,7 @@ import {
   buildInviteEmail,
   formatNameList,
   generateTempPassword,
+  normalizeContact,
   parseKind,
   TEMP_PASSWORD_ALPHABET,
   TEMP_PASSWORD_LENGTH,
@@ -81,4 +82,16 @@ test('names are HTML-escaped in the html body', () => {
   });
   assert.doesNotMatch(mail.html, /<script>/);
   assert.match(mail.html, /&lt;script&gt;/);
+});
+
+test('normalizeContact lowercases and trims email', () => {
+  assert.equal(normalizeContact('  Foo@Bar.COM ', null).email, 'foo@bar.com');
+  assert.equal(normalizeContact('', null).email, null);
+  assert.equal(normalizeContact(null, null).email, null);
+});
+
+test('normalizeContact reduces phone to its last 10 digits or null', () => {
+  assert.equal(normalizeContact(null, '+1 (720) 612-2980').phone, '7206122980');
+  assert.equal(normalizeContact(null, '612-2980').phone, null);
+  assert.equal(normalizeContact(null, null).phone, null);
 });

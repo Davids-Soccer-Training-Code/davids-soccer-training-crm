@@ -1,7 +1,7 @@
 import { NextRequest } from 'next/server';
 import { errorResponse, jsonResponse } from '@/lib/api-helpers';
 import { parseKind, type AppAccessKind } from '@/lib/appAccessCore';
-import { AppAccessError, getAppAccess, grantAppAccess, revokeAppAccess } from '@/lib/appAccess';
+import { AppAccessError, type AppAccessStatus, getAppAccess, grantAppAccess, revokeAppAccess } from '@/lib/appAccess';
 
 export const dynamic = 'force-dynamic';
 
@@ -38,8 +38,15 @@ export async function POST(_req: NextRequest, ctx: Ctx) {
     const base = process.env.TRAINING_APP_URL;
     if (!base) return errorResponse('TRAINING_APP_URL is not set in the CRM.', 500);
     const result = await grantAppAccess(kind, id, `${base.replace(/\/$/, '')}/login`);
+    // The grant is committed; a failed status read must not lose the one-time temp password.
+    let status: AppAccessStatus | null = null;
+    try {
+      status = await getAppAccess(kind, id);
+    } catch (error) {
+      console.error('app-access status read failed after grant', error);
+    }
     return jsonResponse({
-      status: await getAppAccess(kind, id),
+      status,
       emailSent: result.emailSent,
       emailError: result.emailError,
       // Shown once so it can be texted by hand; only when the email failed.

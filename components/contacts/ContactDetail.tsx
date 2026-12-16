@@ -29,6 +29,7 @@ import NotificationsIcon from '@mui/icons-material/Notifications';
 import { formatArizonaDate, formatArizonaDateTime, toDateInput } from '@/lib/timezone';
 import type { Gender, ParentDetail, Player } from '@/lib/types';
 import GooglePlacesTextField from '@/components/common/GooglePlacesTextField';
+import AppAccessCard from '@/components/common/AppAccessCard';
 
 const dmSteps = [
   { value: 'first_message', label: 'First Message' },
@@ -358,6 +359,8 @@ export default function ContactDetail({ id }: { id: string }) {
           </Button>
         </Box>
       </Box>
+
+      <AppAccessCard kind="parent" id={Number(parent.id)} email={parent.email ?? null} />
 
       {/* Contact Info */}
       <Card sx={{ mb: 3 }}>

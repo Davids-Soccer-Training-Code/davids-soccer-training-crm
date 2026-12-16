@@ -25,6 +25,7 @@ import EditIcon from '@mui/icons-material/Edit';
 import DeleteIcon from '@mui/icons-material/Delete';
 import SaveIcon from '@mui/icons-material/Save';
 import BadgeIcon from '@mui/icons-material/Badge';
+import AppAccessCard from '@/components/common/AppAccessCard';
 
 interface AssignedPlayer { id: number; name: string; parent_name: string }
 
@@ -335,6 +336,7 @@ export default function StaffPage() {
                 {s.description && (
                   <Typography variant="body2" sx={{ mt: 1, whiteSpace: 'pre-wrap' }} color="text.secondary">{s.description}</Typography>
                 )}
+                <AppAccessCard kind="staff" id={s.id} email={s.email} compact />
               </CardContent>
             </Card>
           ))}

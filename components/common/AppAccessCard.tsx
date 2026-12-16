@@ -20,19 +20,47 @@ type Status = {
 
 type Props = { kind: 'parent' | 'staff'; id: number; email: string | null; compact?: boolean };
 
+async function readJson(res: Response): Promise<Record<string, unknown> | null> {
+  try {
+    const data: unknown = await res.json();
+    return data && typeof data === 'object' ? (data as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
+function errorText(body: Record<string, unknown> | null, fallback: string): string {
+  return typeof body?.error === 'string' && body.error ? body.error : fallback;
+}
+
+const POST_UNKNOWN = 'Could not confirm whether the account was created. Reload this card before trying again.';
+
 export default function AppAccessCard({ kind, id, email, compact = false }: Props) {
   const [status, setStatus] = useState<Status | null>(null);
+  const [loadError, setLoadError] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ severity: 'success' | 'warning' | 'error'; text: string } | null>(null);
   const url = `/api/app-access/${kind}/${id}`;
 
   const load = useCallback(async () => {
-    const res = await fetch(url);
-    if (res.ok) setStatus(await res.json());
+    setLoadError(false);
+    try {
+      const res = await fetch(url);
+      const data = await readJson(res);
+      if (!res.ok || !data || typeof data.enabled !== 'boolean') {
+        setLoadError(true);
+        return;
+      }
+      setStatus(data as unknown as Status);
+    } catch {
+      setLoadError(true);
+    }
   }, [url]);
 
   useEffect(() => {
-    load();
+    setNotice(null);
+    setStatus(null);
+    void load();
   }, [load]);
 
   async function grant() {
@@ -40,20 +68,32 @@ export default function AppAccessCard({ kind, id, email, compact = false }: Prop
     setNotice(null);
     try {
       const res = await fetch(url, { method: 'POST' });
-      const body = await res.json();
-      if (!res.ok) {
-        setNotice({ severity: 'error', text: body.error ?? 'Could not create the account.' });
+      const body = await readJson(res);
+      if (!body) {
+        setNotice({ severity: 'error', text: POST_UNKNOWN });
+        await load();
         return;
       }
-      setStatus(body.status);
-      setNotice(
-        body.emailSent
-          ? { severity: 'success', text: `Emailed a temporary password to ${email}.` }
-          : {
-              severity: 'warning',
-              text: `The email failed (${body.emailError}). Text them this temporary password instead. It is shown only once: ${body.tempPassword}`,
-            }
-      );
+      if (!res.ok) {
+        setNotice({ severity: 'error', text: errorText(body, 'Could not create the account.') });
+        return;
+      }
+      setStatus(body.status as Status);
+      if (body.emailSent) {
+        setNotice({ severity: 'success', text: `Emailed a temporary password to ${email}.` });
+      } else {
+        const temp = typeof body.tempPassword === 'string' && body.tempPassword ? body.tempPassword : null;
+        const reason = `The email failed (${String(body.emailError ?? 'unknown error')}).`;
+        setNotice({
+          severity: 'warning',
+          text: temp
+            ? `${reason} Text them this temporary password instead. It is shown only once: ${temp}`
+            : `${reason} Use Resend to try again.`,
+        });
+      }
+    } catch {
+      setNotice({ severity: 'error', text: POST_UNKNOWN });
+      await load();
     } finally {
       setBusy(false);
     }
@@ -65,9 +105,12 @@ export default function AppAccessCard({ kind, id, email, compact = false }: Prop
     setNotice(null);
     try {
       const res = await fetch(url, { method: 'DELETE' });
-      const body = await res.json();
-      if (res.ok) setStatus(body);
-      else setNotice({ severity: 'error', text: body.error ?? 'Could not turn off access.' });
+      const body = await readJson(res);
+      if (!body) setNotice({ severity: 'error', text: 'Could not turn off access. Try again.' });
+      else if (res.ok) setStatus(body as unknown as Status);
+      else setNotice({ severity: 'error', text: errorText(body, 'Could not turn off access.') });
+    } catch {
+      setNotice({ severity: 'error', text: 'Could not turn off access. Try again.' });
     } finally {
       setBusy(false);
     }
@@ -115,7 +158,7 @@ export default function AppAccessCard({ kind, id, email, compact = false }: Prop
           </>
         ) : (
           <Button size="small" variant="contained" disabled={busy || !email || !status} onClick={grant}>
-            Create app account
+            {status?.hasLogin ? 'Turn app access back on' : 'Create app account'}
           </Button>
         )}
       </Box>
@@ -123,6 +166,19 @@ export default function AppAccessCard({ kind, id, email, compact = false }: Prop
         <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1 }}>
           Add an email address first. The invite is sent by email.
         </Typography>
+      )}
+      {loadError && (
+        <Alert
+          severity="error"
+          sx={{ mt: 1.5 }}
+          action={
+            <Button color="inherit" size="small" onClick={() => void load()}>
+              Retry
+            </Button>
+          }
+        >
+          Could not load app access status.
+        </Alert>
       )}
       {notice && (
         <Alert severity={notice.severity} sx={{ mt: 1.5 }}>

@@ -6,6 +6,7 @@ import Box from '@mui/material/Box';
 import Card from '@mui/material/Card';
 import CardContent from '@mui/material/CardContent';
 import Typography from '@mui/material/Typography';
+import Avatar from '@mui/material/Avatar';
 import Chip from '@mui/material/Chip';
 import Button from '@mui/material/Button';
 import IconButton from '@mui/material/IconButton';
@@ -64,6 +65,41 @@ function formatBirthdayDisplay(value: string | null | undefined): string | null 
   return `${parts[1]}/${parts[2]}/${parts[0]}`;
 }
 
+const EMPTY_PLAYER_FORM = {
+  name: '',
+  age: '',
+  birthday: '',
+  team: '',
+  gender: '' as Gender | '',
+  notes: '',
+  position: '',
+  secondary_position: '',
+  dominant_foot: '' as 'Right' | 'Left' | 'Both' | '',
+  shirt_size: '',
+  location: '',
+};
+
+// Whole years as of today (Arizona) when a birthday is set; otherwise the stored age.
+function getPlayerAge(player: Player): number | null {
+  const match = player.birthday ? /^(\d{4})-(\d{2})-(\d{2})/.exec(String(player.birthday)) : null;
+  if (!match) return player.age ?? null;
+  const [, y, m, d] = match.map(Number);
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Phoenix' }).format(new Date());
+  const [ty, tm, td] = today.split('-').map(Number);
+  const years = ty - y - (tm < m || (tm === m && td < d) ? 1 : 0);
+  return years >= 0 ? years : (player.age ?? null);
+}
+
+function playerAppSummary(player: Player): string {
+  return [
+    player.position && `Position: ${player.position}`,
+    player.secondary_position && `Secondary: ${player.secondary_position}`,
+    player.dominant_foot && `Foot: ${player.dominant_foot}`,
+    player.shirt_size && `Shirt: ${player.shirt_size}`,
+    player.location && `City: ${player.location}`,
+  ].filter(Boolean).join(' · ');
+}
+
 function addOneHour(datetimeLocal: string): string {
   const start = new Date(datetimeLocal);
   if (Number.isNaN(start.getTime())) return '';
@@ -81,7 +117,7 @@ export default function ContactDetail({ id }: { id: string }) {
   const [savingField, setSavingField] = useState<string | null>(null);
   const [playerDialogOpen, setPlayerDialogOpen] = useState(false);
   const [editingPlayer, setEditingPlayer] = useState<Player | null>(null);
-  const [newPlayer, setNewPlayer] = useState({ name: '', age: '', birthday: '', team: '', gender: '' as Gender | '', notes: '' });
+  const [newPlayer, setNewPlayer] = useState(EMPTY_PLAYER_FORM);
   const [firstSessionForm, setFirstSessionForm] = useState({
     player_ids: [] as string[],
     title: '',
@@ -166,7 +202,7 @@ export default function ContactDetail({ id }: { id: string }) {
 
   const openAddPlayerDialog = () => {
     setEditingPlayer(null);
-    setNewPlayer({ name: '', age: '', birthday: '', team: '', gender: '', notes: '' });
+    setNewPlayer(EMPTY_PLAYER_FORM);
     setPlayerDialogOpen(true);
   };
 
@@ -179,6 +215,11 @@ export default function ContactDetail({ id }: { id: string }) {
       team: player.team ?? '',
       gender: player.gender ?? '',
       notes: player.notes ?? '',
+      position: player.position ?? '',
+      secondary_position: player.secondary_position ?? '',
+      dominant_foot: player.dominant_foot ?? '',
+      shirt_size: player.shirt_size ?? '',
+      location: player.location ?? '',
     });
     setPlayerDialogOpen(true);
   };
@@ -196,6 +237,11 @@ export default function ContactDetail({ id }: { id: string }) {
           team: newPlayer.team.trim() || null,
           gender: newPlayer.gender || null,
           notes: newPlayer.notes.trim() || null,
+          position: newPlayer.position.trim(),
+          secondary_position: newPlayer.secondary_position.trim(),
+          dominant_foot: newPlayer.dominant_foot,
+          shirt_size: newPlayer.shirt_size.trim(),
+          location: newPlayer.location.trim(),
         }),
       });
     } else {
@@ -209,10 +255,15 @@ export default function ContactDetail({ id }: { id: string }) {
           team: newPlayer.team.trim() || null,
           gender: newPlayer.gender || null,
           notes: newPlayer.notes.trim() || null,
+          position: newPlayer.position.trim(),
+          secondary_position: newPlayer.secondary_position.trim(),
+          dominant_foot: newPlayer.dominant_foot,
+          shirt_size: newPlayer.shirt_size.trim(),
+          location: newPlayer.location.trim(),
         }),
       });
     }
-    setNewPlayer({ name: '', age: '', birthday: '', team: '', gender: '', notes: '' });
+    setNewPlayer(EMPTY_PLAYER_FORM);
     setEditingPlayer(null);
     setPlayerDialogOpen(false);
     fetchParent();
@@ -670,14 +721,22 @@ export default function ContactDetail({ id }: { id: string }) {
                 key={player.id}
                 sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', p: 2, bgcolor: 'grey.50', borderRadius: 2, mb: 1 }}
               >
-                <Box>
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+                  {player.photo_url && (
+                    <Avatar src={player.photo_url} alt={player.name} sx={{ width: 48, height: 48 }} />
+                  )}
+                  <Box>
                   <Typography sx={{ fontWeight: 600 }}>{player.name}</Typography>
                   <Typography variant="body2" color="text.secondary">
-                    {[player.age && `Age ${player.age}`, formatBirthdayDisplay(player.birthday) && `Birthday ${formatBirthdayDisplay(player.birthday)}`, player.team, player.gender].filter(Boolean).join(' · ')}
+                    {[getPlayerAge(player) != null && `Age ${getPlayerAge(player)}`, formatBirthdayDisplay(player.birthday) && `Birthday ${formatBirthdayDisplay(player.birthday)}`, player.team, player.gender].filter(Boolean).join(' · ')}
                   </Typography>
+                  {playerAppSummary(player) && (
+                    <Typography variant="body2" color="text.secondary">{playerAppSummary(player)}</Typography>
+                  )}
                   {player.notes && (
                     <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>{player.notes}</Typography>
                   )}
+                  </Box>
                 </Box>
                 <Box sx={{ display: 'flex', gap: 0.5 }}>
                   <IconButton size="small" onClick={() => openEditPlayerDialog(player)} title="Edit player">
@@ -897,6 +956,16 @@ export default function ContactDetail({ id }: { id: string }) {
               <MenuItem value="female">Female</MenuItem>
               <MenuItem value="other">Other</MenuItem>
             </TextField>
+            <TextField label="Position" value={newPlayer.position} onChange={(e) => setNewPlayer({ ...newPlayer, position: e.target.value })} fullWidth />
+            <TextField label="Secondary position" value={newPlayer.secondary_position} onChange={(e) => setNewPlayer({ ...newPlayer, secondary_position: e.target.value })} fullWidth />
+            <TextField label="Dominant foot" value={newPlayer.dominant_foot} onChange={(e) => setNewPlayer({ ...newPlayer, dominant_foot: e.target.value as 'Right' | 'Left' | 'Both' | '' })} select fullWidth>
+              <MenuItem value="">--</MenuItem>
+              <MenuItem value="Right">Right</MenuItem>
+              <MenuItem value="Left">Left</MenuItem>
+              <MenuItem value="Both">Both</MenuItem>
+            </TextField>
+            <TextField label="Shirt size" value={newPlayer.shirt_size} onChange={(e) => setNewPlayer({ ...newPlayer, shirt_size: e.target.value })} fullWidth />
+            <TextField label="City" value={newPlayer.location} onChange={(e) => setNewPlayer({ ...newPlayer, location: e.target.value })} fullWidth />
           </Box>
           <TextField label="Notes" value={newPlayer.notes} onChange={(e) => setNewPlayer({ ...newPlayer, notes: e.target.value })} fullWidth sx={{ mt: 2 }} />
         </DialogContent>

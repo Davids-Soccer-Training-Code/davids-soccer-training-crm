@@ -74,6 +74,13 @@ export interface Player {
   team: string | null;
   gender: Gender | null;
   notes: string | null;
+  // App-only fields from the training app's player_details (photo is display-only here)
+  position?: string | null;
+  secondary_position?: string | null;
+  dominant_foot?: 'Right' | 'Left' | 'Both' | null;
+  shirt_size?: string | null;
+  location?: string | null;
+  photo_url?: string | null;
   created_at: string;
   updated_at: string;
 }

@@ -3,6 +3,7 @@ import { jsonResponse, errorResponse } from '@/lib/api-helpers';
 import { createFollowUpReminders } from '@/lib/reminders';
 import { parseDateAsArizona, parseDatetimeLocalAsArizona } from '@/lib/timezone';
 import { NextRequest } from 'next/server';
+import { fetchPlayersByParent } from '@/lib/playerDetails';
 
 export const dynamic = 'force-dynamic';
 
@@ -31,7 +32,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       return errorResponse('Contact not found', 404);
     }
 
-    const playersResult = await query('SELECT * FROM crm_players WHERE parent_id = $1 ORDER BY created_at', [id]);
+    const players = await fetchPlayersByParent(id);
     const firstSessionResult = await query(
       `SELECT fs.*, st.name AS coach_name
          FROM crm_first_sessions fs
@@ -84,7 +85,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
 
     return jsonResponse({
       ...parentResult.rows[0],
-      players: playersResult.rows,
+      players,
       first_session: firstSessionResult.rows[0] || null,
       first_sessions: firstSessionResult.rows,
       sessions: sessionsResult.rows,

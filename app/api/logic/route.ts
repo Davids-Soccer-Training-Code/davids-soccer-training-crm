@@ -183,7 +183,9 @@ export async function GET() {
             pl.id,
             pl.parent_id,
             pl.name,
-            pl.age,
+            CASE WHEN pl.birthday IS NOT NULL
+              THEN EXTRACT(YEAR FROM age((now() AT TIME ZONE 'America/Phoenix')::date, pl.birthday))::int
+              ELSE pl.age END AS age,
             pl.gender,
             pl.team,
             pl.notes,

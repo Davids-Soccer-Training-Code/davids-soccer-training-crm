@@ -3,6 +3,7 @@ import { jsonResponse, errorResponse } from '@/lib/api-helpers';
 import { createFollowUpReminders } from '@/lib/reminders';
 import { parseDateAsArizona, parseDatetimeLocalAsArizona } from '@/lib/timezone';
 import { NextRequest } from 'next/server';
+import { computeAgeFromBirthday, fetchPlayersByParent } from '@/lib/playerDetails';
 
 export const dynamic = 'force-dynamic';
 
@@ -171,7 +172,7 @@ export async function POST(request: NextRequest) {
           [
             parent.id,
             player.name,
-            player.age || null,
+            (player.birthday ? computeAgeFromBirthday(player.birthday) : null) ?? player.age ?? null,
             player.birthday || null,
             player.team || null,
             player.gender || null,
@@ -214,12 +215,9 @@ export async function POST(request: NextRequest) {
       `SELECT * FROM crm_parents WHERE id = $1`,
       [parent.id]
     );
-    const playersResult = await query(
-      `SELECT * FROM crm_players WHERE parent_id = $1 ORDER BY created_at`,
-      [parent.id]
-    );
+    const createdPlayers = await fetchPlayersByParent(parent.id);
 
-    return jsonResponse({ ...fullResult.rows[0], players: playersResult.rows }, 201);
+    return jsonResponse({ ...fullResult.rows[0], players: createdPlayers }, 201);
   } catch (error) {
     console.error('Error creating parent:', error);
     return errorResponse('Failed to create contact');

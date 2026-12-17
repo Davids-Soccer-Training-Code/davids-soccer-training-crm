@@ -81,7 +81,7 @@ interface ReminderStats {
 }
 
 interface AppReminderContext {
-  appPlayerId: string;
+  crmPlayerId: number;
   latestSessionId: string | null;
   latestFeedbackId: string | null;
   latestFeedbackTitle: string | null;
@@ -142,17 +142,6 @@ function compactWhitespace(value: string): string {
 function clip(value: string, maxLength: number): string {
   if (value.length <= maxLength) return value;
   return `${value.slice(0, maxLength - 1)}...`;
-}
-
-function toPlainTextFromMarkdown(value: string): string {
-  return value
-    .replace(/!\[[^\]]*]\([^)]*\)/g, " ")
-    .replace(/\[([^\]]+)]\([^)]*\)/g, "$1")
-    .replace(/```[\s\S]*?```/g, " ")
-    .replace(/`([^`]+)`/g, "$1")
-    .replace(/[*_~>#-]/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
 }
 
 function renderTemplate(
@@ -290,7 +279,7 @@ function parseReminderTypes(value: string | null): string[] {
 }
 
 let appTableStatusPromise:
-  | Promise<{ hasPlayers: boolean; hasCrmPlayerIdColumn: boolean; hasPlayerFeedback: boolean }>
+  | Promise<{ hasCrmKeyedPlayerTests: boolean }>
   | null = null;
 
 const appReminderContextCache = new Map<number, Promise<AppReminderContext | null>>();
@@ -301,28 +290,22 @@ async function getAppTableStatus() {
       const result = await query(
         `
           SELECT
-            to_regclass('public.players') IS NOT NULL AS has_players,
-            to_regclass('public.player_feedback') IS NOT NULL AS has_player_feedback,
             EXISTS (
               SELECT 1
               FROM information_schema.columns
               WHERE table_schema = 'public'
-                AND table_name = 'players'
+                AND table_name = 'player_tests'
                 AND column_name = 'crm_player_id'
-            ) AS has_crm_player_id_column
+            ) AS has_crm_keyed_player_tests
         `
       );
 
       const row = result.rows[0] as {
-        has_players: boolean;
-        has_player_feedback: boolean;
-        has_crm_player_id_column: boolean;
+        has_crm_keyed_player_tests: boolean;
       };
 
       return {
-        hasPlayers: Boolean(row?.has_players),
-        hasCrmPlayerIdColumn: Boolean(row?.has_crm_player_id_column),
-        hasPlayerFeedback: Boolean(row?.has_player_feedback),
+        hasCrmKeyedPlayerTests: Boolean(row?.has_crm_keyed_player_tests),
       };
     })();
   }
@@ -340,24 +323,23 @@ async function fetchAppReminderContext(
 
   const pending = (async (): Promise<AppReminderContext | null> => {
     const tableStatus = await getAppTableStatus();
-    if (!tableStatus.hasPlayers || !tableStatus.hasCrmPlayerIdColumn) {
+    if (!tableStatus.hasCrmKeyedPlayerTests) {
       return null;
     }
 
-    const appPlayerResult = await query(
+    // App links only exist for kids whose parent has app access.
+    const appEnabledResult = await query(
       `
-        SELECT id::text AS app_player_id
-        FROM players
-        WHERE crm_player_id = $1
-        ORDER BY updated_at DESC, created_at DESC, id DESC
+        SELECT 1
+        FROM crm_players pl
+        JOIN crm_parents p ON p.id = pl.parent_id
+        WHERE pl.id = $1
+          AND COALESCE(p.app_enabled, false) = true
         LIMIT 1
       `,
       [crmPlayerId]
     );
-
-    const appPlayerRow = appPlayerResult.rows[0] as { app_player_id?: string } | undefined;
-    const appPlayerId = appPlayerRow?.app_player_id;
-    if (!appPlayerId) {
+    if (appEnabledResult.rows.length === 0) {
       return null;
     }
 
@@ -386,45 +368,16 @@ async function fetchAppReminderContext(
       [crmPlayerId]
     );
 
-    let latestFeedbackId: string | null = null;
-    let latestFeedbackTitle: string | null = null;
-    let latestFeedbackBlurb: string | null = null;
-    if (tableStatus.hasPlayerFeedback) {
-      const feedbackResult = await query(
-        `
-          SELECT id::text AS id, title, cleaned_markdown_content, raw_content
-          FROM player_feedback
-          WHERE player_id::text = $1::text
-          ORDER BY updated_at DESC, created_at DESC
-          LIMIT 1
-        `,
-        [appPlayerId]
-      );
-
-      const feedbackRow = feedbackResult.rows[0] as
-        | {
-            id?: string;
-            title?: string | null;
-            cleaned_markdown_content?: string | null;
-            raw_content?: string | null;
-          }
-        | undefined;
-      latestFeedbackId = feedbackRow?.id ?? null;
-      latestFeedbackTitle = feedbackRow?.title?.trim() || null;
-      const feedbackContent =
-        feedbackRow?.cleaned_markdown_content?.trim() ||
-        feedbackRow?.raw_content?.trim() ||
-        "";
-      latestFeedbackBlurb = feedbackContent
-        ? clip(toPlainTextFromMarkdown(feedbackContent), 100)
-        : null;
-    }
+    // player_feedback is retired and has no CRM-keyed column, so there is no feedback context.
+    const latestFeedbackId: string | null = null;
+    const latestFeedbackTitle: string | null = null;
+    const latestFeedbackBlurb: string | null = null;
 
     const latestSessionId =
       (latestSessionResult.rows[0] as { session_id?: string } | undefined)?.session_id ?? null;
 
     return {
-      appPlayerId,
+      crmPlayerId,
       latestSessionId,
       latestFeedbackId,
       latestFeedbackTitle,
@@ -532,7 +485,7 @@ async function buildMessage(
       ? await fetchAppReminderContext(row.primary_crm_player_id)
       : null;
     const basePlayerUrl = appContext
-      ? `https://app.davidssoccertraining.com/player/${encodeURIComponent(appContext.appPlayerId)}`
+      ? `https://app.davidssoccertraining.com/player/${encodeURIComponent(String(appContext.crmPlayerId))}`
       : profileUrl;
     const sessionPlanUrl = appContext
       ? appContext.latestSessionId

@@ -14,7 +14,7 @@ export interface EmailContact {
 
 export async function GET() {
   try {
-    // Pull from all three sources, dedup by lowercase email (crm takes priority, then app, then signup)
+    // Pull from all three sources, dedup by lowercase email (crm takes priority, then signup)
     const result = await query(`
       WITH crm AS (
         SELECT
@@ -26,17 +26,6 @@ export async function GET() {
           1 AS priority
         FROM crm_parents
         WHERE email IS NOT NULL AND TRIM(email) <> ''
-      ),
-      app_rows AS (
-        SELECT
-          LOWER(TRIM(p.email)) AS email_key,
-          TRIM(p.email) AS email,
-          COALESCE(p.name, TRIM(p.email)) AS name,
-          false AS is_dead,
-          'app' AS source,
-          2 AS priority
-        FROM parents p
-        WHERE p.email IS NOT NULL AND TRIM(p.email) <> ''
       ),
       signup_rows AS (
         SELECT
@@ -51,8 +40,6 @@ export async function GET() {
       ),
       all_rows AS (
         SELECT * FROM crm
-        UNION ALL
-        SELECT * FROM app_rows
         UNION ALL
         SELECT * FROM signup_rows
       ),

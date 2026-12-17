@@ -18,6 +18,7 @@ type PlayerRow = {
   parent_name: string;
   parent_email: string | null;
   parent_phone: string | null;
+  parent_app_enabled: boolean | null;
 };
 
 type SessionRow = {
@@ -30,16 +31,24 @@ type SessionRow = {
 };
 
 type TableStatusRow = {
-  has_app_players: boolean;
   has_player_tests: boolean;
   has_player_profiles: boolean;
-  has_crm_player_id_column: boolean;
+  has_player_details: boolean;
+  tests_has_crm_player_id: boolean;
+  profiles_has_crm_player_id: boolean;
+  details_has_crm_player_id: boolean;
 };
 
 type AppLinkRow = {
   app_player_id: string;
   crm_player_id: number;
   profile_photo_url: string | null;
+  url: string | null;
+};
+
+type PlayerDetailsRow = {
+  crm_player_id: number;
+  photo_url: string | null;
 };
 
 type PlayerTestRow = {
@@ -182,7 +191,8 @@ export async function GET() {
             pl.updated_at,
             p.name AS parent_name,
             p.email AS parent_email,
-            p.phone AS parent_phone
+            p.phone AS parent_phone,
+            COALESCE(p.app_enabled, false) AS parent_app_enabled
           FROM crm_players pl
           JOIN crm_parents p ON p.id = pl.parent_id
           WHERE COALESCE(p.is_dead, false) = false
@@ -267,16 +277,30 @@ export async function GET() {
       query(
         `
           SELECT
-            to_regclass('public.players') IS NOT NULL AS has_app_players,
             to_regclass('public.player_tests') IS NOT NULL AS has_player_tests,
             to_regclass('public.player_profiles') IS NOT NULL AS has_player_profiles,
+            to_regclass('public.player_details') IS NOT NULL AS has_player_details,
             EXISTS (
               SELECT 1
               FROM information_schema.columns
               WHERE table_schema = 'public'
-                AND table_name = 'players'
+                AND table_name = 'player_tests'
                 AND column_name = 'crm_player_id'
-            ) AS has_crm_player_id_column
+            ) AS tests_has_crm_player_id,
+            EXISTS (
+              SELECT 1
+              FROM information_schema.columns
+              WHERE table_schema = 'public'
+                AND table_name = 'player_profiles'
+                AND column_name = 'crm_player_id'
+            ) AS profiles_has_crm_player_id,
+            EXISTS (
+              SELECT 1
+              FROM information_schema.columns
+              WHERE table_schema = 'public'
+                AND table_name = 'player_details'
+                AND column_name = 'crm_player_id'
+            ) AS details_has_crm_player_id
         `
       ),
     ]);
@@ -291,44 +315,55 @@ export async function GET() {
     const appLinkByCrmPlayer = new Map<number, AppLinkRow>();
     const latestProfileByCrmPlayer = new Map<number, PlayerProfileRow>();
 
-    const canUseAppLinks = tableStatus.has_app_players && tableStatus.has_crm_player_id_column;
-    if (!canUseAppLinks) {
-      warnings.push('Linked app player table is missing or not mapped by crm_player_id.');
+    const canReadTests = tableStatus.has_player_tests && tableStatus.tests_has_crm_player_id;
+    const canReadProfiles = tableStatus.has_player_profiles && tableStatus.profiles_has_crm_player_id;
+    const canReadDetails = tableStatus.has_player_details && tableStatus.details_has_crm_player_id;
+    if (!canReadDetails) {
+      warnings.push('player_details table is missing or not keyed by crm_player_id. Photos are unavailable.');
     }
 
-    if (canUseAppLinks && playerIds.length > 0) {
-      const appLinksResult = await query(
+    const appBase = (process.env.TRAINING_APP_URL ?? '').replace(/\/$/, '');
+    const photoByCrmPlayer = new Map<number, string | null>();
+    if (canReadDetails && playerIds.length > 0) {
+      const detailsResult = await query(
         `
-          SELECT
-            id::text AS app_player_id,
-            crm_player_id,
-            profile_photo_url
-          FROM players
+          SELECT crm_player_id, photo_url
+          FROM player_details
           WHERE crm_player_id = ANY($1::int[])
         `,
         [playerIds]
       );
-
-      for (const row of appLinksResult.rows as AppLinkRow[]) {
-        appLinkByCrmPlayer.set(Number(row.crm_player_id), row);
+      for (const row of detailsResult.rows as PlayerDetailsRow[]) {
+        photoByCrmPlayer.set(Number(row.crm_player_id), row.photo_url);
       }
     }
 
-    if (canUseAppLinks && tableStatus.has_player_tests && playerIds.length > 0) {
+    // App links exist only for kids whose parent has app access.
+    for (const player of players) {
+      if (!player.parent_app_enabled) continue;
+      const crmPlayerId = Number(player.id);
+      appLinkByCrmPlayer.set(crmPlayerId, {
+        app_player_id: String(crmPlayerId),
+        crm_player_id: crmPlayerId,
+        profile_photo_url: photoByCrmPlayer.get(crmPlayerId) ?? null,
+        url: appBase ? `${appBase}/admin/player/${crmPlayerId}` : null,
+      });
+    }
+
+    if (canReadTests && playerIds.length > 0) {
       const testsResult = await query(
         `
           SELECT
             t.id::text AS id,
-            p.crm_player_id,
-            t.player_id::text AS player_id,
+            t.crm_player_id,
+            t.crm_player_id::text AS player_id,
             t.test_name,
             t.test_date::text AS test_date,
             t.scores,
             t.created_at::text AS created_at,
             t.updated_at::text AS updated_at
           FROM player_tests t
-          JOIN players p ON p.id = t.player_id
-          WHERE p.crm_player_id = ANY($1::int[])
+          WHERE t.crm_player_id = ANY($1::int[])
           ORDER BY t.test_date DESC, t.created_at DESC
         `,
         [playerIds]
@@ -343,23 +378,22 @@ export async function GET() {
         });
         testsByCrmPlayer.set(crmPlayerId, existing);
       }
-    } else if (!tableStatus.has_player_tests) {
+    } else if (!canReadTests) {
       warnings.push('player_tests table was not found. Test comparison is unavailable.');
     }
 
-    if (canUseAppLinks && tableStatus.has_player_profiles && playerIds.length > 0) {
+    if (canReadProfiles && playerIds.length > 0) {
       const profilesResult = await query(
         `
-          SELECT DISTINCT ON (p.crm_player_id)
+          SELECT DISTINCT ON (pr.crm_player_id)
             pr.id::text AS id,
-            p.crm_player_id,
+            pr.crm_player_id,
             pr.name,
             pr.computed_at::text AS computed_at,
             pr.data
           FROM player_profiles pr
-          JOIN players p ON p.id = pr.player_id
-          WHERE p.crm_player_id = ANY($1::int[])
-          ORDER BY p.crm_player_id, pr.computed_at DESC, pr.created_at DESC
+          WHERE pr.crm_player_id = ANY($1::int[])
+          ORDER BY pr.crm_player_id, pr.computed_at DESC, pr.created_at DESC
         `,
         [playerIds]
       );
@@ -367,7 +401,7 @@ export async function GET() {
       for (const row of profilesResult.rows as PlayerProfileRow[]) {
         latestProfileByCrmPlayer.set(Number(row.crm_player_id), row);
       }
-    } else if (!tableStatus.has_player_profiles) {
+    } else if (!canReadProfiles) {
       warnings.push('player_profiles table was not found. Latest profile snapshots are unavailable.');
     }
 

@@ -9,7 +9,7 @@ export type PaymentMethod = 'zelle' | 'venmo' | 'paypal' | 'apple_cash' | 'cash'
 
 // Package types. The four built-in keys stay documented here, but a package's
 // type is a free-form key so user-defined custom types work too.
-export type BuiltinPackageType = '12_week_1x' | '12_week_2x' | '6_week_1x' | '6_week_2x';
+export type BuiltinPackageType = '12_week_1x' | '12_week_2x' | '6_week_1x' | '6_week_2x' | 'complete_player_program';
 export type PackageType = BuiltinPackageType | (string & {});
 
 // A package type definition (built-in or custom) from crm_package_types.

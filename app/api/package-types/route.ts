@@ -11,6 +11,7 @@ export const BUILTIN_PACKAGE_TYPES = [
   { key: '12_week_2x', label: '12 Weeks - 2x/week (24 sessions)', total_sessions: 24, sessions_per_week: 2 },
   { key: '6_week_1x', label: '6 Weeks - 1x/week (6 sessions)', total_sessions: 6, sessions_per_week: 1 },
   { key: '6_week_2x', label: '6 Weeks - 2x/week (12 sessions)', total_sessions: 12, sessions_per_week: 2 },
+  { key: 'complete_player_program', label: 'The Complete Player Program (12 sessions)', total_sessions: 12, sessions_per_week: 1 },
 ] as const;
 
 let ensurePackageTypeTablesPromise: Promise<void> | null = null;

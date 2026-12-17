@@ -28,6 +28,7 @@ const packageTypeLabels: Record<string, string> = {
   '12_week_2x': '12-Week 2x/wk',
   '6_week_1x': '6-Week 1x/wk',
   '6_week_2x': '6-Week 2x/wk',
+  'complete_player_program': 'Complete Player Program',
 };
 
 export default function CustomerList() {

@@ -28,6 +28,7 @@ const packageTypeLabels: Record<string, string> = {
   '12_week_2x': '12 Weeks - 2x/week',
   '6_week_1x': '6 Weeks - 1x/week',
   '6_week_2x': '6 Weeks - 2x/week',
+  'complete_player_program': 'Complete Player Program',
 };
 
 const currency = new Intl.NumberFormat('en-US', {

@@ -59,44 +59,68 @@ const PREVIOUS_COACH_SESSION_START_TEMPLATE =
 const PREVIOUS_PARENT_SESSION_PLUS_120M_TEMPLATE =
   "Thank you for training with David today, {{parent_name}}. When you're ready, reach out to schedule your next sessions.";
 
+// {{session_time}} renders as "Thu, Dec 18 at 4:30 PM". Parent texts get the
+// parent's and kids' first names; coach texts get full names.
 export const SESSION_REMINDER_DEFAULT_TEMPLATES: Record<string, string> = {
-  session_48h:
-    "48-hour reminder for {{player_name}}: session at {{session_time}}.",
-  session_24h:
-    "24-hour reminder for {{player_name}}: session at {{session_time}}.\n📍 {{location}}",
-  session_6h:
-    "6-hour reminder for {{player_name}}: session at {{session_time}}.\n📍 {{location}}",
-  session_start:
-    "Session time reminder for {{player_name}}: session starts now at {{session_time}}.",
+  session_48h: [
+    "👋 Hi {{parent_name}}! Quick heads up: {{player_name}} has training in 2 days, on {{session_time}}.",
+    "We're looking forward to it! ⚽",
+  ].join("\n"),
+  session_24h: [
+    "⚽ Tomorrow's the day! {{player_name}} trains {{session_time}}.",
+    "📍 {{location}}",
+    "💧 Don't forget a water bottle and cleats!",
+  ].join("\n"),
+  session_6h: [
+    "⏰ Almost time, {{parent_name}}! {{player_name}}'s session is today, {{session_time}}.",
+    "📍 {{location}}",
+    "See you soon! 🙌",
+  ].join("\n"),
+  session_start: "🟢 It's go time! {{player_name}}'s session is starting now. Have fun out there! ⚽🔥",
+  parent_session_plus_120m: [
+    "🙏 Thanks for training with us today, {{parent_name}}! We loved having {{player_name}} out there. ⚽",
+    "⭐ If you have a minute, a quick Google review means the world to us: https://g.page/r/CbrmGhQt_77aEAI/review",
+    "📅 Ready for the next one? Just reach out and we'll get it booked!",
+  ].join("\n"),
   // Coach texts keep their line breaks. All three push the same thing: come
   // away with photos and video, because that's what families see in the app.
   coach_session_24h: [
-    "⚽ Tomorrow: {{player_name}} ({{parent_name}}) at {{session_time}}",
+    "⚽ Tomorrow: {{player_name}} ({{parent_name}}), {{session_time}}",
     "📍 {{location}}",
     "📸 Heads up: we need photos + video from this one. Think about which drills you'll film.",
   ].join("\n"),
   coach_session_6h: [
-    "⏰ In 6 hours: {{player_name}} ({{parent_name}}) at {{session_time}}",
+    "⏰ In 6 hours: {{player_name}} ({{parent_name}}), {{session_time}}",
     "📍 {{location}}",
     "🔋 Charge your phone and clear some space. 📸🎥 Photos + video today!",
   ].join("\n"),
   coach_session_start: [
-    "🚨 Starting now: {{player_name}} ({{parent_name}}) at {{session_time}} ⚽",
+    "🚨 Starting now: {{player_name}} ({{parent_name}}) ⚽",
     "🎥 Get VIDEO + 📸 PHOTOS: a few action shots and a clip of every drill. Families love seeing them!",
   ].join("\n"),
-  parent_session_plus_120m:
-    "Thank you for training with David today, {{parent_name}}. Feel free to reach out to schedule again. If you have a minute, please leave a review: https://g.page/r/CbrmGhQt_77aEAI/review",
 };
 
+// Earlier built-in copy. A settings row still holding one of these was never
+// edited by hand, so it's upgraded to the current default on the next run.
 const LEGACY_DEFAULT_TEMPLATES: Record<string, string[]> = {
-  // Before the location line was added.
-  session_24h: ["24-hour reminder for {{player_name}}: session at {{session_time}}."],
-  session_6h: ["6-hour reminder for {{player_name}}: session at {{session_time}}."],
+  session_48h: ["48-hour reminder for {{player_name}}: session at {{session_time}}."],
+  session_24h: [
+    "24-hour reminder for {{player_name}}: session at {{session_time}}.",
+    "24-hour reminder for {{player_name}}: session at {{session_time}}.\n📍 {{location}}",
+  ],
+  session_6h: [
+    "6-hour reminder for {{player_name}}: session at {{session_time}}.",
+    "6-hour reminder for {{player_name}}: session at {{session_time}}.\n📍 {{location}}",
+  ],
+  session_start: [
+    LEGACY_SESSION_START_TEMPLATE,
+    "Session time reminder for {{player_name}}: session starts now at {{session_time}}.",
+  ],
   coach_session_start: [PREVIOUS_COACH_SESSION_START_TEMPLATE],
-  session_start: [LEGACY_SESSION_START_TEMPLATE],
   parent_session_plus_120m: [
     LEGACY_PARENT_SESSION_PLUS_120M_TEMPLATE,
     PREVIOUS_PARENT_SESSION_PLUS_120M_TEMPLATE,
+    "Thank you for training with David today, {{parent_name}}. Feel free to reach out to schedule again. If you have a minute, please leave a review: https://g.page/r/CbrmGhQt_77aEAI/review",
   ],
 };
 

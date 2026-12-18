@@ -27,6 +27,7 @@ export interface PackageTypeDef {
 
 // Reminder types
 export type ReminderType =
+  | 'session_booked'
   | 'session_48h'
   | 'session_24h'
   | 'session_6h'

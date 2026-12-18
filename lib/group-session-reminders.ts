@@ -18,14 +18,12 @@
 import { query } from '@/lib/db';
 import { normalizeUsPhoneNumber, sendSmsViaTwilio, getCoachPhoneNumber } from '@/lib/twilio';
 import { formatSessionWhen } from '@/lib/group-session-notifications';
+import { GOOGLE_REVIEW_URL, wrapParentSms } from '@/lib/parent-sms';
 import { ensureGroupSessionCoachTables } from '@/lib/group-session-coaches';
 
 const HOUR_MS = 60 * 60 * 1000;
 const MAX_ATTEMPTS = 3;
 
-const MESSAGE_PREFIX = 'Davids Soccer Training. DO NOT REPLY';
-const MESSAGE_SUFFIX = 'For any questions, reach out to Coach David at 720 612 2979.';
-const GOOGLE_REVIEW_URL = 'https://g.page/r/CbrmGhQt_77aEAI/review';
 
 /** The thank-you goes out this long after the session ends... */
 const THANK_YOU_DELAY_HOURS = 3;
@@ -160,22 +158,32 @@ export function thankYouDue(sessionEndMs: number, nowMs: number): boolean {
   );
 }
 
+function hasHave(names: string[]): string {
+  return names.length === 1 ? 'has' : 'have';
+}
+
 export function buildThankYouSms(playerNames: string[]): string {
-  const core =
-    `Thank you for bringing ${joinNames(playerNames)} to group training today. ` +
-    `Feel free to reach out to sign up again. If you have a minute, please leave a review: ${GOOGLE_REVIEW_URL}`;
-  return `${MESSAGE_PREFIX}\n${core}\n${MESSAGE_SUFFIX}`;
+  return wrapParentSms([
+    `🙏 Thanks for bringing ${joinNames(playerNames)} to group training today! We had a blast. ⚽`,
+    `⭐ If you have a minute, a quick Google review means the world to us: ${GOOGLE_REVIEW_URL}`,
+    '📅 Want more? Reach out anytime to sign up again!',
+  ]);
 }
 
 export function buildFamilyReminderSms(tier: Tier, session: UpcomingSession, playerNames: string[]): string {
-  const lines = [
-    `${tier.label} reminder: ${joinNames(playerNames)} ${
-      playerNames.length === 1 ? 'has' : 'have'
-    } group training.`,
-    formatSessionWhen(session),
-  ];
-  if (session.location) lines.push(session.location);
-  return `${MESSAGE_PREFIX}\n${lines.join('\n')}\n${MESSAGE_SUFFIX}`;
+  const who = joinNames(playerNames);
+  const opener =
+    tier.type === 'group_48h'
+      ? `👋 Heads up! ${who} ${hasHave(playerNames)} group training in 2 days.`
+      : tier.type === 'group_24h'
+        ? `⚽ Group training is tomorrow for ${who}!`
+        : `⏰ Almost time! ${who} ${hasHave(playerNames)} group training today.`;
+  return wrapParentSms([
+    opener,
+    `🗓 ${formatSessionWhen(session)}`,
+    session.location ? `📍 ${session.location}` : '',
+    tier.type === 'group_24h' ? "💧 Don't forget a water bottle and cleats!" : 'See you there! 🙌',
+  ]);
 }
 
 export function buildCoachReminderSms(tier: Tier, session: UpcomingSession, roster: string[]): string {

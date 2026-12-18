@@ -4,8 +4,9 @@ import {
   ensureAutoRemindersSchema,
   getSessionReminderDefaultsMap,
   ReminderDefaultRow,
+  SESSION_REMINDER_DEFAULT_TEMPLATES,
 } from "@/lib/auto-reminders";
-import { RETIRED_SESSION_REMINDER_TYPES } from "@/lib/reminders";
+import { RETIRED_SESSION_REMINDER_TYPES, SESSION_BOOKED_TYPE } from "@/lib/reminders";
 import { ensureSessionExtrasTables } from "@/lib/session-extras";
 import { formatArizonaDateTime, getDateBoundsArizona } from "@/lib/timezone";
 import {
@@ -14,16 +15,15 @@ import {
   sendSmsViaTwilio,
 } from "@/lib/twilio";
 import { formatInTimeZone } from "date-fns-tz";
+import { GOOGLE_REVIEW_URL, PARENT_SMS_PREFIX, PARENT_SMS_SUFFIX } from "@/lib/parent-sms";
 import { processGroupSessionReminders } from "@/lib/group-session-reminders";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 export const preferredRegion = "iad1";
 
-const MESSAGE_PREFIX = "Davids Soccer Training. DO NOT REPLY";
-const MESSAGE_SUFFIX =
-  "For any questions, reach out to Coach David at 720 612 2979.";
-const GOOGLE_REVIEW_URL = "https://g.page/r/CbrmGhQt_77aEAI/review";
+const MESSAGE_PREFIX = PARENT_SMS_PREFIX;
+const MESSAGE_SUFFIX = PARENT_SMS_SUFFIX;
 
 interface DueReminderRow {
   id: number;
@@ -194,10 +194,6 @@ function wrapCoachMessage(coreMessage: string): string {
  * Coach texts go to the coach running the session, falling back to the
  * main coach line when the session has no coach (or the coach has no phone).
  */
-function locationLine(row: DueReminderRow): string {
-  return row.location ? `\n📍 ${row.location}` : "";
-}
-
 function coachDestination(row: DueReminderRow): string {
   return normalizeUsPhoneNumber(row.coach_phone) || getCoachPhoneNumber();
 }
@@ -235,7 +231,7 @@ function stripSmsLinks(body: string): string {
 }
 
 function toPlayerLabel(playerNames: string[] | null): string {
-  const names = (playerNames || []).filter(Boolean);
+  const names = (playerNames || []).map((n) => n.trim()).filter(Boolean);
   if (names.length === 0) return "your player";
   if (names.length === 1) return names[0];
   if (names.length === 2) return `${names[0]} and ${names[1]}`;
@@ -446,9 +442,20 @@ async function getSameDayNotes(parentId: number, sessionDate: Date): Promise<str
     .filter(Boolean);
 }
 
+/** "Thu, Dec 18 at 4:30 PM" in Arizona time. */
 function formatReminderTime(dateValue: string | Date): string {
   const date = normalizeUtcDate(dateValue);
-  return formatArizonaDateTime(date);
+  return `${formatInTimeZone(date, "America/Phoenix", "EEE, MMM d")} at ${formatInTimeZone(date, "America/Phoenix", "h:mm a")}`;
+}
+
+function firstName(name: string | null | undefined): string {
+  const trimmed = String(name ?? "").trim();
+  return trimmed.split(/\s+/)[0] || trimmed;
+}
+
+/** Parents get their kids by first name: "Leo and Mia". */
+function toFirstNamesLabel(playerNames: string[] | null): string {
+  return toPlayerLabel((playerNames || []).map(firstName));
 }
 
 async function buildMessage(
@@ -462,7 +469,8 @@ async function buildMessage(
   const sessionDate = normalizeUtcDate(row.session_date);
   const sessionTimeText = formatReminderTime(sessionDate);
   const parentDisplay = toParentDisplayName(row);
-  const playerLabel = toPlayerLabel(row.player_names);
+  const playerLabel = toFirstNamesLabel(row.player_names);
+  const parentFirst = firstName(row.parent_name) || "there";
   const rosterLabel = toPlayerLabel(row.roster_player_names || row.player_names);
   const dateKey = formatInTimeZone(sessionDate, "America/Phoenix", "yyyy-MM-dd");
 
@@ -490,7 +498,12 @@ async function buildMessage(
     defaultsMap[row.reminder_type]?.is_active !== false
       ? (defaultsMap[row.reminder_type]?.message_template || "").trim()
       : "";
-  const templateToUse = templateOverride || templateDefault;
+  // Fall back to the built-in copy so a missing settings row never changes
+  // what goes out.
+  const templateToUse =
+    templateOverride ||
+    templateDefault ||
+    (SESSION_REMINDER_DEFAULT_TEMPLATES[row.reminder_type] || "").trim();
 
   if (templateToUse) {
     const needsCoachRecipient = row.reminder_type.startsWith("coach_");
@@ -538,7 +551,7 @@ async function buildMessage(
       renderTemplate(templateToUse, {
         reminder_type: row.reminder_type,
         player_name: needsCoachRecipient ? rosterLabel : playerLabel,
-        parent_name: parentDisplay,
+        parent_name: needsCoachRecipient ? parentDisplay : parentFirst,
         session_time: sessionTimeText,
         location: row.location || "",
         date_key: dateKey,
@@ -563,73 +576,55 @@ async function buildMessage(
     };
   }
 
-  switch (row.reminder_type) {
-    case "session_48h":
-    case "session_24h":
-    case "session_6h": {
-      const labelMap: Record<string, string> = {
-        session_48h: "48-hour",
-        session_24h: "24-hour",
-        session_6h: "6-hour",
-      };
+  return null;
+}
 
-      const parentPhone = normalizeUsPhoneNumber(row.parent_phone);
-      if (!parentPhone) return null;
+/**
+ * One "you're booked" text for every session queued for this parent in this
+ * run, so a package scheduled in one go reads as one message. Sessions already
+ * in the past (logged after the fact) are left out.
+ */
+function buildBookedMessage(group: DueReminderRow[]): PreparedMessage | null {
+  const now = Date.now();
+  const upcoming = group
+    .filter((r) => r.session_date && normalizeUtcDate(r.session_date).getTime() > now)
+    .sort((a, b) => normalizeUtcDate(a.session_date!).getTime() - normalizeUtcDate(b.session_date!).getTime());
+  if (upcoming.length === 0) return null;
 
-      return {
-        to: parentPhone,
-        body: wrapMessageLines([
-          `${labelMap[row.reminder_type]} reminder for ${playerLabel}: session at ${sessionTimeText}.`,
-          row.reminder_type === "session_48h" ? "" : locationLine(row).trim(),
-        ]),
-      };
+  const to = normalizeUsPhoneNumber(upcoming[0].parent_phone);
+  if (!to) return null;
+
+  const parent = firstName(upcoming[0].parent_name) || "there";
+  const kids = Array.from(new Set(upcoming.flatMap((r) => (r.player_names || []).map(firstName)).filter(Boolean)));
+  const who = toPlayerLabel(kids);
+  const locations = Array.from(new Set(upcoming.map((r) => r.location || "")));
+  const sharedLocation = locations.length === 1 ? locations[0] : null;
+  const isFirst = upcoming.length === 1 && upcoming[0].first_session_id != null;
+  const lines: string[] = [];
+
+  if (upcoming.length === 1) {
+    const when = formatReminderTime(upcoming[0].session_date!);
+    lines.push(
+      isFirst
+        ? `🎉 You're booked, ${parent}! ${who}'s first session with us is ${when}.`
+        : `🎉 You're booked, ${parent}! ${who} is all set for training ${when}.`
+    );
+  } else {
+    lines.push(`🎉 You're booked, ${parent}! ${who} is all set for ${upcoming.length} sessions:`);
+    for (const r of upcoming) {
+      lines.push(`• ${formatReminderTime(r.session_date!)}${!sharedLocation && r.location ? ` 📍 ${r.location}` : ""}`);
     }
-    case "session_start": {
-      const parentPhone = normalizeUsPhoneNumber(row.parent_phone);
-      if (!parentPhone) return null;
-
-      return {
-        to: parentPhone,
-        body: wrapMessage(
-          `Session time reminder for ${playerLabel}: session starts now at ${sessionTimeText}.`
-        ),
-      };
-    }
-    case "coach_session_24h":
-      return {
-        to: coachDestination(row),
-        body: wrapCoachMessage(
-          `⚽ Tomorrow: ${rosterLabel} (${parentDisplay}) at ${sessionTimeText}${locationLine(row)}\n📸 Heads up: we need photos + video from this one. Think about which drills you'll film.`
-        ),
-      };
-    case "coach_session_6h":
-      return {
-        to: coachDestination(row),
-        body: wrapCoachMessage(
-          `⏰ In 6 hours: ${rosterLabel} (${parentDisplay}) at ${sessionTimeText}${locationLine(row)}\n🔋 Charge your phone and clear some space. 📸🎥 Photos + video today!`
-        ),
-      };
-    case "coach_session_start":
-      return {
-        to: coachDestination(row),
-        body: wrapCoachMessage(
-          `🚨 Starting now: ${rosterLabel} (${parentDisplay}) at ${sessionTimeText} ⚽\n🎥 Get VIDEO + 📸 PHOTOS: a few action shots and a clip of every drill. Families love seeing them!`
-        ),
-      };
-    case "parent_session_plus_120m": {
-      const parentPhone = normalizeUsPhoneNumber(row.parent_phone);
-      if (!parentPhone) return null;
-
-      return {
-        to: parentPhone,
-        body: wrapMessage(
-          `Thank you for training with David today, ${parentDisplay}. Feel free to reach out to schedule again. If you have a minute, please leave a review: ${GOOGLE_REVIEW_URL}`
-        ),
-      };
-    }
-    default:
-      return null;
   }
+  if (sharedLocation) lines.push(`📍 ${sharedLocation}`);
+  lines.push(
+    isFirst
+      ? "👟 Just bring cleats, a water bottle and lots of energy. We'll text a reminder before it starts! ⚽"
+      : upcoming.length === 1
+        ? "We'll text a reminder before it starts. See you there! ⚽"
+        : "We'll text a reminder before each one. See you there! ⚽"
+  );
+
+  return { to, body: wrapMessageLines(lines) };
 }
 
 async function markReminderSent(reminderId: number, note: string) {
@@ -1008,8 +1003,38 @@ async function processDueReminders(
     preview: [],
   };
 
-  for (const row of dueReminders.rows as DueReminderRow[]) {
-    const prepared = await buildMessage(row, defaultsMap);
+  const rows = dueReminders.rows as DueReminderRow[];
+
+  // Booked notices go out one text per parent. The first row for a parent
+  // carries the whole group; the rest are closed once that text is sent.
+  const bookedByParent = new Map<number, DueReminderRow[]>();
+  for (const row of rows) {
+    if (row.reminder_type !== SESSION_BOOKED_TYPE) continue;
+    const group = bookedByParent.get(row.parent_id) ?? [];
+    group.push(row);
+    bookedByParent.set(row.parent_id, group);
+  }
+  const bookedLeadSent = new Set<number>();
+  const bookedLeadSeen = new Set<number>();
+
+  for (const row of rows) {
+    let prepared: PreparedMessage | null;
+    if (row.reminder_type === SESSION_BOOKED_TYPE) {
+      if (bookedLeadSeen.has(row.parent_id)) {
+        // Folded into the lead's text. If that text failed, leave this row
+        // open so the next run retries the whole group together.
+        if (bookedLeadSent.has(row.parent_id) && !options.dryRun && options.markSent) {
+          await markReminderSent(row.id, "merged into booked notice");
+        }
+        stats.skipped += 1;
+        continue;
+      }
+      bookedLeadSeen.add(row.parent_id);
+      prepared = buildBookedMessage(bookedByParent.get(row.parent_id) ?? [row]);
+      if (!prepared) bookedLeadSent.add(row.parent_id);
+    } else {
+      prepared = await buildMessage(row, defaultsMap);
+    }
 
     if (!prepared) {
       if (!options.dryRun && options.markSent) {
@@ -1050,6 +1075,7 @@ async function processDueReminders(
             `sms-sent:${smsResult.sid || "ok"}:${smsResult.status || "queued"}`
           );
         }
+        if (row.reminder_type === SESSION_BOOKED_TYPE) bookedLeadSent.add(row.parent_id);
         stats.sent += 1;
       } else {
         if (options.markSent) {

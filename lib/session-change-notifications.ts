@@ -3,6 +3,7 @@ import { normalizeToUtcDate } from '@/lib/reminders';
 import { ensureSessionExtrasTables } from '@/lib/session-extras';
 import { normalizeUsPhoneNumber, sendSmsViaTwilio } from '@/lib/twilio';
 import { formatInTimeZone } from 'date-fns-tz';
+import { wrapParentSms } from '@/lib/parent-sms';
 
 /**
  * Texts the families on a session (host and extras) and its coach when an
@@ -14,8 +15,6 @@ import { formatInTimeZone } from 'date-fns-tz';
  * unless one of them actually differs.
  */
 
-const MESSAGE_PREFIX = 'Davids Soccer Training. DO NOT REPLY';
-const MESSAGE_SUFFIX = 'For any questions, reach out to Coach David at 720 612 2979.';
 
 type SessionKind = 'session' | 'first';
 
@@ -68,11 +67,19 @@ export function buildParentRescheduleSms(opts: {
   timeChanged: boolean;
 }): string {
   const who = joinNames(firstNames(opts.playerNames));
-  const lines = opts.timeChanged
-    ? [`📅 ${who}'s session has been rescheduled.`, `🕒 New time: ${opts.when}`]
-    : [`📍 Location change for ${who}'s session on ${opts.when}.`];
-  if (opts.location) lines.push(`📍 ${opts.timeChanged ? 'Location' : 'New location'}: ${opts.location}`);
-  return `${MESSAGE_PREFIX}\n${lines.join('\n')}\n${MESSAGE_SUFFIX}`;
+  if (opts.timeChanged) {
+    return wrapParentSms([
+      `📅 Heads up! ${who}'s session has moved.`,
+      `🕒 New time: ${opts.when}`,
+      opts.location ? `📍 ${opts.location}` : '',
+      'See you then! ⚽',
+    ]);
+  }
+  return wrapParentSms([
+    `📍 Quick update: ${who}'s session on ${opts.when} is at a new spot:`,
+    opts.location ?? '',
+    'See you there! ⚽',
+  ]);
 }
 
 export function buildCoachRescheduleSms(opts: {

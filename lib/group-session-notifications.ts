@@ -142,13 +142,12 @@ export function buildGroupSessionIcs(session: GroupSessionDetails, organizerEmai
 export function buildSignupSms(session: GroupSessionDetails, recipient: NotifyRecipient): string {
   const price = formatPrice(session.price);
   const lines = [
-    `${joinNames(recipient.playerNames)} ${isAre(recipient.playerNames)} signed up for ${
-      session.title
-    }.`,
-    formatSessionWhen(session),
+    `🎉 ${joinNames(recipient.playerNames)} ${isAre(recipient.playerNames)} signed up for ${session.title}!`,
+    `🗓 ${formatSessionWhen(session)}`,
   ];
-  if (session.location) lines.push(session.location);
-  if (price) lines.push(`Cost: ${price}`);
+  if (session.location) lines.push(`📍 ${session.location}`);
+  if (price) lines.push(`💵 ${price}`);
+  lines.push("We'll text a reminder before it starts. See you there! ⚽");
   lines.push("- David's Soccer Training");
 
   return lines.join('\n');

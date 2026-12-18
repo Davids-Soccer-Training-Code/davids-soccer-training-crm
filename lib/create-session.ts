@@ -9,7 +9,7 @@
  * aren't HTTP routes can act on the outcome.
  */
 import { query } from '@/lib/db';
-import { createSessionReminders } from '@/lib/reminders';
+import { createSessionReminders, queueSessionBookedNotice } from '@/lib/reminders';
 import { notifyCoachOfAssignment } from '@/lib/coach-notifications';
 import { parseDatetimeLocalAsArizona } from '@/lib/timezone';
 import {
@@ -160,11 +160,13 @@ export async function createSession(body: CreateSessionBody): Promise<CreateResu
   // Attach any extras (other families' players). This also schedules the
   // parent-facing reminders for their parents.
   const extraPlayerIds = parseExtraPlayerIds(body.extra_player_ids);
+  const extraParentIds: number[] = [];
   if (extraPlayerIds.length > 0) {
     const extrasResult = await setSessionExtras('session', session.id, extraPlayerIds);
     if (!extrasResult.ok) {
       return { ok: false, error: extrasResult.error, status: extrasResult.status };
     }
+    extraParentIds.push(...extrasResult.extras.map((extra) => Number(extra.parent_id)));
   }
 
   // Text the assigned coach that they have a new session (best-effort).
@@ -177,6 +179,9 @@ export async function createSession(body: CreateSessionBody): Promise<CreateResu
     sessionId: session.id,
     sessionEndDate: sessionEndDateUTC,
   });
+
+  // "You're booked!" for every family on it, sent by the next cron run.
+  await queueSessionBookedNotice([parent_id as number, ...extraParentIds], { sessionId: session.id });
 
   // Update parent's last activity timestamp
   await query(
@@ -277,11 +282,13 @@ export async function createFirstSession(body: CreateSessionBody): Promise<Creat
   }
 
   const extraFirstPlayerIds = parseExtraPlayerIds(body.extra_player_ids);
+  const extraFirstParentIds: number[] = [];
   if (extraFirstPlayerIds.length > 0) {
     const extrasResult = await setSessionExtras('first', session.id, extraFirstPlayerIds);
     if (!extrasResult.ok) {
       return { ok: false, error: extrasResult.error, status: extrasResult.status };
     }
+    extraFirstParentIds.push(...extrasResult.extras.map((extra) => Number(extra.parent_id)));
   }
 
   // Text the assigned coach that they have a new first session (best-effort).
@@ -299,6 +306,10 @@ export async function createFirstSession(body: CreateSessionBody): Promise<Creat
   await createSessionReminders(parent_id as number, sessionDateUTC, {
     firstSessionId: session.id,
     sessionEndDate: sessionEndDateUTC,
+  });
+
+  await queueSessionBookedNotice([parent_id as number, ...extraFirstParentIds], {
+    firstSessionId: session.id,
   });
 
   await syncFirstSessionToGoogleCalendarsSafe(session.id, 'first session create');

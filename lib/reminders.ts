@@ -1,6 +1,6 @@
 import { query } from "@/lib/db";
 
-function normalizeToUtcDate(dateValue: string | Date): Date {
+export function normalizeToUtcDate(dateValue: string | Date): Date {
   if (dateValue instanceof Date) {
     // `timestamp without time zone` values from pg are parsed into Date using the
     // runtime's local timezone. Rebuild using local date parts as UTC so behavior

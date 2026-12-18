@@ -3,6 +3,7 @@ import { jsonResponse, errorResponse } from '@/lib/api-helpers';
 import { createSessionReminders } from '@/lib/reminders';
 import { refreshExtraParentReminders } from '@/lib/session-extras';
 import { notifyCoachOfAssignment } from '@/lib/coach-notifications';
+import { notifySessionChanged } from '@/lib/session-change-notifications';
 import { parseDatetimeLocalAsArizona } from '@/lib/timezone';
 import {
   removeFirstSessionFromGoogleCalendarsSafe,
@@ -46,7 +47,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
       Object.prototype.hasOwnProperty.call(body, 'session_end_date');
 
     const existingResult = await query(
-      `SELECT fs.id, fs.session_date, fs.session_end_date, fs.guest_emails, fs.coach_id, p.email as parent_email
+      `SELECT fs.id, fs.session_date, fs.session_end_date, fs.location, fs.guest_emails, fs.coach_id, p.email as parent_email
        FROM crm_first_sessions fs
        JOIN crm_parents p ON p.id = fs.parent_id
        WHERE fs.id = $1
@@ -57,6 +58,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     const existing = existingResult.rows[0] as {
       session_date: string;
       session_end_date: string | null;
+      location: string | null;
       guest_emails: string[] | null;
       coach_id: number | null;
       parent_email: string | null;
@@ -162,6 +164,11 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     if (session.coach_id != null && session.coach_id !== existing.coach_id) {
       await notifyCoachOfAssignment('first', session.id, session.coach_id);
     }
+
+    // Tell the families (and coach) when the time or place actually moved.
+    await notifySessionChanged('first', session.id, existing, session, {
+      coachJustAssigned: session.coach_id != null && session.coach_id !== existing.coach_id,
+    });
 
     if (
       shouldRefreshSessionReminders &&

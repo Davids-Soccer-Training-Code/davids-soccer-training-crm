@@ -17,6 +17,7 @@ import {
 import { refreshExtraParentReminders } from '@/lib/session-extras';
 import { ensureStaffTables } from '@/app/api/staff/route';
 import { notifyCoachOfAssignment } from '@/lib/coach-notifications';
+import { notifySessionChanged } from '@/lib/session-change-notifications';
 import { NextRequest } from 'next/server';
 
 export const dynamic = 'force-dynamic';
@@ -46,7 +47,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
       Object.prototype.hasOwnProperty.call(body, 'session_end_date');
 
     const existingResult = await query(
-      `SELECT s.id, s.session_date, s.session_end_date, s.guest_emails, s.coach_id, p.email as parent_email
+      `SELECT s.id, s.session_date, s.session_end_date, s.location, s.guest_emails, s.coach_id, p.email as parent_email
        FROM crm_sessions s
        JOIN crm_parents p ON p.id = s.parent_id
        WHERE s.id = $1
@@ -57,6 +58,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     const existing = existingResult.rows[0] as {
       session_date: string;
       session_end_date: string | null;
+      location: string | null;
       guest_emails: string[] | null;
       coach_id: number | null;
       parent_email: string | null;
@@ -162,6 +164,11 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     if (session.coach_id != null && session.coach_id !== existing.coach_id) {
       await notifyCoachOfAssignment('session', session.id, session.coach_id);
     }
+
+    // Tell the families (and coach) when the time or place actually moved.
+    await notifySessionChanged('session', session.id, existing, session, {
+      coachJustAssigned: session.coach_id != null && session.coach_id !== existing.coach_id,
+    });
 
     if (
       shouldRefreshSessionReminders &&

@@ -48,6 +48,7 @@ interface DueReminderRow {
   roster_player_names: string[] | null;
   /** The session's assigned coach's phone, if any. Coach texts go there. */
   coach_phone: string | null;
+  location: string | null;
   total_sessions_through_current: number | null;
 }
 
@@ -157,11 +158,14 @@ function renderTemplate(
   });
 }
 
+// A pin line left empty by a session with no location on file.
+const EMPTY_LOCATION_LINE = /^📍\s*:?\s*$/u;
+
 function normalizeTemplateOutput(value: string): string {
   return value
     .split("\n")
     .map((line) => compactWhitespace(line))
-    .filter(Boolean)
+    .filter((line) => line && !EMPTY_LOCATION_LINE.test(line))
     .join("\n")
     .trim();
 }
@@ -190,6 +194,10 @@ function wrapCoachMessage(coreMessage: string): string {
  * Coach texts go to the coach running the session, falling back to the
  * main coach line when the session has no coach (or the coach has no phone).
  */
+function locationLine(row: DueReminderRow): string {
+  return row.location ? `\n📍 ${row.location}` : "";
+}
+
 function coachDestination(row: DueReminderRow): string {
   return normalizeUsPhoneNumber(row.coach_phone) || getCoachPhoneNumber();
 }
@@ -532,6 +540,7 @@ async function buildMessage(
         player_name: needsCoachRecipient ? rosterLabel : playerLabel,
         parent_name: parentDisplay,
         session_time: sessionTimeText,
+        location: row.location || "",
         date_key: dateKey,
         profile_url: basePlayerUrl || profileUrl || "",
         session_plan_url: sessionPlanUrl || profileUrl || "",
@@ -569,9 +578,10 @@ async function buildMessage(
 
       return {
         to: parentPhone,
-        body: wrapMessage(
-          `${labelMap[row.reminder_type]} reminder for ${playerLabel}: session at ${sessionTimeText}.`
-        ),
+        body: wrapMessageLines([
+          `${labelMap[row.reminder_type]} reminder for ${playerLabel}: session at ${sessionTimeText}.`,
+          row.reminder_type === "session_48h" ? "" : locationLine(row).trim(),
+        ]),
       };
     }
     case "session_start": {
@@ -589,14 +599,14 @@ async function buildMessage(
       return {
         to: coachDestination(row),
         body: wrapCoachMessage(
-          `⚽ Tomorrow: ${rosterLabel} (${parentDisplay}) at ${sessionTimeText}\n📸 Heads up: we need photos + video from this one. Think about which drills you'll film.`
+          `⚽ Tomorrow: ${rosterLabel} (${parentDisplay}) at ${sessionTimeText}${locationLine(row)}\n📸 Heads up: we need photos + video from this one. Think about which drills you'll film.`
         ),
       };
     case "coach_session_6h":
       return {
         to: coachDestination(row),
         body: wrapCoachMessage(
-          `⏰ In 6 hours: ${rosterLabel} (${parentDisplay}) at ${sessionTimeText}\n🔋 Charge your phone and clear some space. 📸🎥 Photos + video today!`
+          `⏰ In 6 hours: ${rosterLabel} (${parentDisplay}) at ${sessionTimeText}${locationLine(row)}\n🔋 Charge your phone and clear some space. 📸🎥 Photos + video today!`
         ),
       };
     case "coach_session_start":
@@ -925,6 +935,7 @@ async function processDueReminders(
         SELECT st.phone FROM crm_staff st
         WHERE st.id = COALESCE(s.coach_id, fs.coach_id)
       ) as coach_phone,
+      NULLIF(btrim(COALESCE(s.location, fs.location)), '') as location,
       (
         SELECT COUNT(*)::int
         FROM (

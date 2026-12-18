@@ -63,19 +63,21 @@ export const SESSION_REMINDER_DEFAULT_TEMPLATES: Record<string, string> = {
   session_48h:
     "48-hour reminder for {{player_name}}: session at {{session_time}}.",
   session_24h:
-    "24-hour reminder for {{player_name}}: session at {{session_time}}.",
+    "24-hour reminder for {{player_name}}: session at {{session_time}}.\n📍 {{location}}",
   session_6h:
-    "6-hour reminder for {{player_name}}: session at {{session_time}}.",
+    "6-hour reminder for {{player_name}}: session at {{session_time}}.\n📍 {{location}}",
   session_start:
     "Session time reminder for {{player_name}}: session starts now at {{session_time}}.",
   // Coach texts keep their line breaks. All three push the same thing: come
   // away with photos and video, because that's what families see in the app.
   coach_session_24h: [
     "⚽ Tomorrow: {{player_name}} ({{parent_name}}) at {{session_time}}",
+    "📍 {{location}}",
     "📸 Heads up: we need photos + video from this one. Think about which drills you'll film.",
   ].join("\n"),
   coach_session_6h: [
     "⏰ In 6 hours: {{player_name}} ({{parent_name}}) at {{session_time}}",
+    "📍 {{location}}",
     "🔋 Charge your phone and clear some space. 📸🎥 Photos + video today!",
   ].join("\n"),
   coach_session_start: [
@@ -87,6 +89,9 @@ export const SESSION_REMINDER_DEFAULT_TEMPLATES: Record<string, string> = {
 };
 
 const LEGACY_DEFAULT_TEMPLATES: Record<string, string[]> = {
+  // Before the location line was added.
+  session_24h: ["24-hour reminder for {{player_name}}: session at {{session_time}}."],
+  session_6h: ["6-hour reminder for {{player_name}}: session at {{session_time}}."],
   coach_session_start: [PREVIOUS_COACH_SESSION_START_TEMPLATE],
   session_start: [LEGACY_SESSION_START_TEMPLATE],
   parent_session_plus_120m: [

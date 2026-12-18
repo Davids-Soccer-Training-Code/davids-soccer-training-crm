@@ -6,7 +6,7 @@ import {
   ReminderDefaultRow,
   SESSION_REMINDER_DEFAULT_TEMPLATES,
 } from "@/lib/auto-reminders";
-import { RETIRED_SESSION_REMINDER_TYPES, SESSION_BOOKED_TYPE } from "@/lib/reminders";
+import { RETIRED_SESSION_REMINDER_TYPES } from "@/lib/reminders";
 import { ensureSessionExtrasTables } from "@/lib/session-extras";
 import { formatArizonaDateTime, getDateBoundsArizona } from "@/lib/timezone";
 import {
@@ -579,54 +579,6 @@ async function buildMessage(
   return null;
 }
 
-/**
- * One "you're booked" text for every session queued for this parent in this
- * run, so a package scheduled in one go reads as one message. Sessions already
- * in the past (logged after the fact) are left out.
- */
-function buildBookedMessage(group: DueReminderRow[]): PreparedMessage | null {
-  const now = Date.now();
-  const upcoming = group
-    .filter((r) => r.session_date && normalizeUtcDate(r.session_date).getTime() > now)
-    .sort((a, b) => normalizeUtcDate(a.session_date!).getTime() - normalizeUtcDate(b.session_date!).getTime());
-  if (upcoming.length === 0) return null;
-
-  const to = normalizeUsPhoneNumber(upcoming[0].parent_phone);
-  if (!to) return null;
-
-  const parent = firstName(upcoming[0].parent_name) || "there";
-  const kids = Array.from(new Set(upcoming.flatMap((r) => (r.player_names || []).map(firstName)).filter(Boolean)));
-  const who = toPlayerLabel(kids);
-  const locations = Array.from(new Set(upcoming.map((r) => r.location || "")));
-  const sharedLocation = locations.length === 1 ? locations[0] : null;
-  const isFirst = upcoming.length === 1 && upcoming[0].first_session_id != null;
-  const lines: string[] = [];
-
-  if (upcoming.length === 1) {
-    const when = formatReminderTime(upcoming[0].session_date!);
-    lines.push(
-      isFirst
-        ? `🎉 You're booked, ${parent}! ${who}'s first session with us is ${when}.`
-        : `🎉 You're booked, ${parent}! ${who} is all set for training ${when}.`
-    );
-  } else {
-    lines.push(`🎉 You're booked, ${parent}! ${who} is all set for ${upcoming.length} sessions:`);
-    for (const r of upcoming) {
-      lines.push(`• ${formatReminderTime(r.session_date!)}${!sharedLocation && r.location ? ` 📍 ${r.location}` : ""}`);
-    }
-  }
-  if (sharedLocation) lines.push(`📍 ${sharedLocation}`);
-  lines.push(
-    isFirst
-      ? "👟 Just bring cleats, a water bottle and lots of energy. We'll text a reminder before it starts! ⚽"
-      : upcoming.length === 1
-        ? "We'll text a reminder before it starts. See you there! ⚽"
-        : "We'll text a reminder before each one. See you there! ⚽"
-  );
-
-  return { to, body: wrapMessageLines(lines) };
-}
-
 async function markReminderSent(reminderId: number, note: string) {
   await query(
     `UPDATE crm_reminders
@@ -1003,38 +955,8 @@ async function processDueReminders(
     preview: [],
   };
 
-  const rows = dueReminders.rows as DueReminderRow[];
-
-  // Booked notices go out one text per parent. The first row for a parent
-  // carries the whole group; the rest are closed once that text is sent.
-  const bookedByParent = new Map<number, DueReminderRow[]>();
-  for (const row of rows) {
-    if (row.reminder_type !== SESSION_BOOKED_TYPE) continue;
-    const group = bookedByParent.get(row.parent_id) ?? [];
-    group.push(row);
-    bookedByParent.set(row.parent_id, group);
-  }
-  const bookedLeadSent = new Set<number>();
-  const bookedLeadSeen = new Set<number>();
-
-  for (const row of rows) {
-    let prepared: PreparedMessage | null;
-    if (row.reminder_type === SESSION_BOOKED_TYPE) {
-      if (bookedLeadSeen.has(row.parent_id)) {
-        // Folded into the lead's text. If that text failed, leave this row
-        // open so the next run retries the whole group together.
-        if (bookedLeadSent.has(row.parent_id) && !options.dryRun && options.markSent) {
-          await markReminderSent(row.id, "merged into booked notice");
-        }
-        stats.skipped += 1;
-        continue;
-      }
-      bookedLeadSeen.add(row.parent_id);
-      prepared = buildBookedMessage(bookedByParent.get(row.parent_id) ?? [row]);
-      if (!prepared) bookedLeadSent.add(row.parent_id);
-    } else {
-      prepared = await buildMessage(row, defaultsMap);
-    }
+  for (const row of dueReminders.rows as DueReminderRow[]) {
+    const prepared = await buildMessage(row, defaultsMap);
 
     if (!prepared) {
       if (!options.dryRun && options.markSent) {
@@ -1075,7 +997,6 @@ async function processDueReminders(
             `sms-sent:${smsResult.sid || "ok"}:${smsResult.status || "queued"}`
           );
         }
-        if (row.reminder_type === SESSION_BOOKED_TYPE) bookedLeadSent.add(row.parent_id);
         stats.sent += 1;
       } else {
         if (options.markSent) {

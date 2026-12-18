@@ -96,6 +96,42 @@ export function buildCoachRescheduleSms(opts: {
   return lines.join('\n');
 }
 
+/** Every family on a session with their own kids, host roster plus extras. */
+async function getSessionFamilies(kind: SessionKind, sessionId: number): Promise<FamilyRow[]> {
+  await ensureSessionExtrasTables();
+  const t = TABLES[kind];
+  const result = await query(
+    `SELECT pa.id AS parent_id, pa.phone,
+            ARRAY_AGG(DISTINCT pl.name) FILTER (WHERE pl.name IS NOT NULL) AS player_names
+     FROM (
+       SELECT player_id FROM ${t.players} WHERE ${t.fk} = $1
+       UNION
+       SELECT player_id FROM ${t.extras} WHERE ${t.fk} = $1
+     ) roster
+     JOIN crm_players pl ON pl.id = roster.player_id
+     JOIN crm_parents pa ON pa.id = pl.parent_id
+     WHERE COALESCE(pa.is_dead, false) = false
+     GROUP BY pa.id, pa.phone
+     UNION ALL
+     -- A host parent with no player attached still hears about it.
+     SELECT pa.id, pa.phone, NULL
+     FROM ${t.session} s
+     JOIN crm_parents pa ON pa.id = s.parent_id
+     WHERE s.id = $1
+       AND COALESCE(pa.is_dead, false) = false
+       AND NOT EXISTS (
+         SELECT 1 FROM ${t.players} sp JOIN crm_players pl ON pl.id = sp.player_id
+         WHERE sp.${t.fk} = $1 AND pl.parent_id = pa.id
+       )
+       AND NOT EXISTS (
+         SELECT 1 FROM ${t.extras} x JOIN crm_players pl ON pl.id = x.player_id
+         WHERE x.${t.fk} = $1 AND pl.parent_id = pa.id
+       )`,
+    [sessionId]
+  );
+  return result.rows as FamilyRow[];
+}
+
 export async function notifySessionChanged(
   kind: SessionKind,
   sessionId: number,
@@ -118,42 +154,9 @@ export async function notifySessionChanged(
     if (after.cancelled || ['cancelled', 'completed', 'no_show'].includes(after.status ?? '')) return;
     if (normalizeToUtcDate(after.session_date).getTime() <= Date.now()) return;
 
-    await ensureSessionExtrasTables();
-    const t = TABLES[kind];
     const when = formatSessionWhen(after.session_date);
 
-    // Every family on the session with their own kids, host roster plus extras.
-    const families = (
-      await query(
-        `SELECT pa.id AS parent_id, pa.phone,
-                ARRAY_AGG(DISTINCT pl.name) FILTER (WHERE pl.name IS NOT NULL) AS player_names
-         FROM (
-           SELECT player_id FROM ${t.players} WHERE ${t.fk} = $1
-           UNION
-           SELECT player_id FROM ${t.extras} WHERE ${t.fk} = $1
-         ) roster
-         JOIN crm_players pl ON pl.id = roster.player_id
-         JOIN crm_parents pa ON pa.id = pl.parent_id
-         WHERE COALESCE(pa.is_dead, false) = false
-         GROUP BY pa.id, pa.phone
-         UNION ALL
-         -- A host parent with no player attached still hears about it.
-         SELECT pa.id, pa.phone, NULL
-         FROM ${t.session} s
-         JOIN crm_parents pa ON pa.id = s.parent_id
-         WHERE s.id = $1
-           AND COALESCE(pa.is_dead, false) = false
-           AND NOT EXISTS (
-             SELECT 1 FROM ${t.players} sp JOIN crm_players pl ON pl.id = sp.player_id
-             WHERE sp.${t.fk} = $1 AND pl.parent_id = pa.id
-           )
-           AND NOT EXISTS (
-             SELECT 1 FROM ${t.extras} x JOIN crm_players pl ON pl.id = x.player_id
-             WHERE x.${t.fk} = $1 AND pl.parent_id = pa.id
-           )`,
-        [sessionId]
-      )
-    ).rows as FamilyRow[];
+    const families = await getSessionFamilies(kind, sessionId);
 
     const texted = new Set<string>();
     const roster: string[] = [];
@@ -188,5 +191,72 @@ export async function notifySessionChanged(
   } catch (error) {
     // Best-effort: the session is already saved.
     console.error('notifySessionChanged failed:', error);
+  }
+}
+
+export function buildParentBookedSms(opts: {
+  parentName: string | null;
+  playerNames: string[];
+  when: string;
+  location: string | null;
+  isFirstSession: boolean;
+}): string {
+  const parent = firstNames([opts.parentName ?? ''])[0] || 'there';
+  const who = joinNames(firstNames(opts.playerNames));
+  return wrapParentSms([
+    opts.isFirstSession
+      ? `🎉 You're booked, ${parent}! ${who}'s first session with us is ${opts.when}.`
+      : `🎉 You're booked, ${parent}! ${who} is all set for training ${opts.when}.`,
+    opts.location ? `📍 ${opts.location}` : '',
+    opts.isFirstSession
+      ? "👟 Just bring cleats, a water bottle and lots of energy. We'll text a reminder before it starts! ⚽"
+      : "We'll text a reminder before it starts. See you there! ⚽",
+  ]);
+}
+
+/**
+ * "You're booked!" to every family on a session the moment it's created.
+ * Skipped for sessions already in the past (logged after the fact).
+ */
+export async function notifySessionBooked(kind: SessionKind, sessionId: number): Promise<void> {
+  try {
+    const t = TABLES[kind];
+    const session = (
+      await query(`SELECT session_date, location FROM ${t.session} WHERE id = $1 LIMIT 1`, [sessionId])
+    ).rows[0] as { session_date: string | Date; location: string | null } | undefined;
+    if (!session) return;
+    if (normalizeToUtcDate(session.session_date).getTime() <= Date.now()) return;
+
+    const when = formatSessionWhen(session.session_date);
+    const location = cleanLocation(session.location);
+    const families = await getSessionFamilies(kind, sessionId);
+    const names = (
+      await query(
+        `SELECT id, name FROM crm_parents WHERE id = ANY($1::int[])`,
+        [families.map((f) => f.parent_id)]
+      )
+    ).rows as Array<{ id: number; name: string | null }>;
+    const parentName = new Map(names.map((n) => [Number(n.id), n.name]));
+
+    const texted = new Set<string>();
+    for (const family of families) {
+      const phone = normalizeUsPhoneNumber(family.phone);
+      if (!phone || texted.has(phone)) continue;
+      texted.add(phone);
+      const result = await sendSmsViaTwilio(
+        phone,
+        buildParentBookedSms({
+          parentName: parentName.get(Number(family.parent_id)) ?? null,
+          playerNames: family.player_names ?? [],
+          when,
+          location,
+          isFirstSession: kind === 'first',
+        })
+      );
+      if (!result.ok) console.error(`Booked SMS to parent ${family.parent_id} failed: ${result.error}`);
+    }
+  } catch (error) {
+    // Best-effort: the session is already saved.
+    console.error('notifySessionBooked failed:', error);
   }
 }

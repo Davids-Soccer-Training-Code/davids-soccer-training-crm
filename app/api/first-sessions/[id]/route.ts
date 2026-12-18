@@ -180,7 +180,6 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
         `DELETE FROM crm_reminders
          WHERE first_session_id = $1
            AND reminder_category = 'session_reminder'
-           AND reminder_type <> 'session_booked'
            AND sent = false`,
         [session.id]
       );

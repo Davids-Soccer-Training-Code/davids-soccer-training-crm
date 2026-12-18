@@ -294,7 +294,11 @@ export default function PackageDetailPage({ params }: { params: Promise<{ id: st
     return ids;
   };
 
-  const createPackageSession = async (sessionDate: string, sessionEndDate?: string) => {
+  const createPackageSession = async (
+    sessionDate: string,
+    sessionEndDate?: string,
+    opts?: { skipParentText?: boolean }
+  ) => {
     if (!pkg) return false;
 
     const response = await fetch('/api/sessions', {
@@ -315,6 +319,7 @@ export default function PackageDetailPage({ params }: { params: Promise<{ id: st
         send_email_updates: scheduleForm.sendEmailUpdates,
         notes: scheduleForm.notes.trim() || null,
         coach_id: scheduleForm.coachId ? parseInt(scheduleForm.coachId) : null,
+        skip_parent_text: opts?.skipParentText === true,
       }),
     });
 
@@ -420,7 +425,10 @@ export default function PackageDetailPage({ params }: { params: Promise<{ id: st
 
         for (const sessionDate of newDateTimes) {
           // Keep order deterministic and avoid overloading APIs/reminder inserts.
-          const success = await createPackageSession(sessionDate, addOneHour(sessionDate));
+          // Several dates at once: no "you're booked" text per session.
+          const success = await createPackageSession(sessionDate, addOneHour(sessionDate), {
+            skipParentText: true,
+          });
           if (!success) {
             setScheduleError('Some sessions could not be scheduled. Please try again.');
             return;

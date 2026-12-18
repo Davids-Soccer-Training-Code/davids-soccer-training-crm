@@ -43,7 +43,6 @@ const reminderCategoryLabels: Record<string, string> = {
 };
 
 const reminderTypeLabels: Record<string, string> = {
-  session_booked: 'Booked confirmation',
   session_48h: '48h before',
   session_24h: '24h before',
   session_6h: '6h before',

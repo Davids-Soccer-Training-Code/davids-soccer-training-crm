@@ -147,31 +147,3 @@ export async function createFollowUpReminders(
 
   return 0;
 }
-
-/**
- * Queues the parent's "you're booked" text for a newly created session. It
- * goes out with the next run of the send-reminders cron rather than right
- * away, so scheduling a whole package of sessions in one go becomes a single
- * text that lists every date instead of one text per session.
- */
-export const SESSION_BOOKED_TYPE = "session_booked";
-
-export async function queueSessionBookedNotice(
-  parentIds: number[],
-  opts: { sessionId?: number; firstSessionId?: number }
-): Promise<void> {
-  for (const parentId of new Set(parentIds)) {
-    await query(
-      `INSERT INTO crm_reminders (parent_id, first_session_id, session_id, reminder_type, reminder_category, due_at)
-       SELECT $1::int, $2::int, $3::int, $4::text, 'session_reminder', (now() AT TIME ZONE 'UTC')
-       WHERE NOT EXISTS (
-         SELECT 1 FROM crm_reminders
-         WHERE parent_id = $1::int
-           AND first_session_id IS NOT DISTINCT FROM $2::int
-           AND session_id IS NOT DISTINCT FROM $3::int
-           AND reminder_type = $4::text
-       )`,
-      [parentId, opts.firstSessionId || null, opts.sessionId || null, SESSION_BOOKED_TYPE]
-    );
-  }
-}

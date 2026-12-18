@@ -47,6 +47,8 @@ const reminderTypeLabels: Record<string, string> = {
   session_24h: '24h before',
   session_6h: '6h before',
   session_start: 'At session time',
+  coach_session_24h: 'Coach 24h before',
+  coach_session_6h: 'Coach 6h before',
   coach_session_start: 'Coach at start',
   coach_session_plus_60m: 'Coach +60m',
   parent_session_plus_120m: 'Parent +3h after end',

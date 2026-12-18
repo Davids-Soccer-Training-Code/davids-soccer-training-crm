@@ -32,6 +32,8 @@ export const SESSION_REMINDER_TYPE_LABELS: Record<string, string> = {
   session_24h: "24 hours before session",
   session_6h: "6 hours before session",
   session_start: "At session start (parent)",
+  coach_session_24h: "24 hours before session (coach)",
+  coach_session_6h: "6 hours before session (coach)",
   coach_session_start: "At session start (coach)",
   parent_session_plus_120m: "180 minutes after end (parent)",
 };
@@ -51,6 +53,9 @@ const LEGACY_PARENT_SESSION_PLUS_120M_TEMPLATE = [
   "Tests: {{tests_url}}",
 ].join("\n");
 
+const PREVIOUS_COACH_SESSION_START_TEMPLATE =
+  "Coach reminder: {{player_name}} with {{parent_name}} starts now ({{session_time}}). Get photos, videos, and sports drink ready.";
+
 const PREVIOUS_PARENT_SESSION_PLUS_120M_TEMPLATE =
   "Thank you for training with David today, {{parent_name}}. When you're ready, reach out to schedule your next sessions.";
 
@@ -63,13 +68,26 @@ export const SESSION_REMINDER_DEFAULT_TEMPLATES: Record<string, string> = {
     "6-hour reminder for {{player_name}}: session at {{session_time}}.",
   session_start:
     "Session time reminder for {{player_name}}: session starts now at {{session_time}}.",
-  coach_session_start:
-    "Coach reminder: {{player_name}} with {{parent_name}} starts now ({{session_time}}). Get photos, videos, and sports drink ready.",
+  // Coach texts keep their line breaks. All three push the same thing: come
+  // away with photos and video, because that's what families see in the app.
+  coach_session_24h: [
+    "⚽ Tomorrow: {{player_name}} ({{parent_name}}) at {{session_time}}",
+    "📸 Heads up: we need photos + video from this one. Think about which drills you'll film.",
+  ].join("\n"),
+  coach_session_6h: [
+    "⏰ In 6 hours: {{player_name}} ({{parent_name}}) at {{session_time}}",
+    "🔋 Charge your phone and clear some space. 📸🎥 Photos + video today!",
+  ].join("\n"),
+  coach_session_start: [
+    "🚨 Starting now: {{player_name}} ({{parent_name}}) at {{session_time}} ⚽",
+    "🎥 Get VIDEO + 📸 PHOTOS: a few action shots and a clip of every drill. Families love seeing them!",
+  ].join("\n"),
   parent_session_plus_120m:
     "Thank you for training with David today, {{parent_name}}. Feel free to reach out to schedule again. If you have a minute, please leave a review: https://g.page/r/CbrmGhQt_77aEAI/review",
 };
 
 const LEGACY_DEFAULT_TEMPLATES: Record<string, string[]> = {
+  coach_session_start: [PREVIOUS_COACH_SESSION_START_TEMPLATE],
   session_start: [LEGACY_SESSION_START_TEMPLATE],
   parent_session_plus_120m: [
     LEGACY_PARENT_SESSION_PLUS_120M_TEMPLATE,

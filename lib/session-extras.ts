@@ -225,8 +225,8 @@ export async function setSessionExtras(
 
 /**
  * Gives every extra parent the same parent-facing reminder set the host parent
- * gets for this session. `coach_session_start` is deliberately excluded — that
- * one texts the coach, and the coach should hear about the session once, not
+ * gets for this session. The coach_* reminders are deliberately excluded — those
+ * text the coach, and the coach should hear about the session once, not
  * once per family on it.
  */
 export async function syncExtraParentReminders(

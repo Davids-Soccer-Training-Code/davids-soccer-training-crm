@@ -46,6 +46,8 @@ interface DueReminderRow {
   player_names: string[] | null;
   /** Every player on the session, host roster plus extras. Coach-facing only. */
   roster_player_names: string[] | null;
+  /** The session's assigned coach's phone, if any. Coach texts go there. */
+  coach_phone: string | null;
   total_sessions_through_current: number | null;
 }
 
@@ -177,7 +179,19 @@ function wrapMessageLines(lines: string[]): string {
 }
 
 function wrapCoachMessage(coreMessage: string): string {
-  return compactWhitespace(coreMessage);
+  return coreMessage
+    .split("\n")
+    .map((line) => compactWhitespace(line))
+    .filter(Boolean)
+    .join("\n");
+}
+
+/**
+ * Coach texts go to the coach running the session, falling back to the
+ * main coach line when the session has no coach (or the coach has no phone).
+ */
+function coachDestination(row: DueReminderRow): string {
+  return normalizeUsPhoneNumber(row.coach_phone) || getCoachPhoneNumber();
 }
 
 function stripSmsLinks(body: string): string {
@@ -473,7 +487,7 @@ async function buildMessage(
   if (templateToUse) {
     const needsCoachRecipient = row.reminder_type.startsWith("coach_");
     const destination = needsCoachRecipient
-      ? getCoachPhoneNumber()
+      ? coachDestination(row)
       : normalizeUsPhoneNumber(row.parent_phone);
     if (!destination) return null;
 
@@ -515,7 +529,7 @@ async function buildMessage(
     const rendered = normalizeTemplateOutput(
       renderTemplate(templateToUse, {
         reminder_type: row.reminder_type,
-        player_name: playerLabel,
+        player_name: needsCoachRecipient ? rosterLabel : playerLabel,
         parent_name: parentDisplay,
         session_time: sessionTimeText,
         date_key: dateKey,
@@ -535,7 +549,7 @@ async function buildMessage(
     return {
       to: destination,
       body: needsCoachRecipient
-        ? wrapCoachMessage(rendered.replace(/\n+/g, " "))
+        ? wrapCoachMessage(rendered)
         : wrapMessageLines(rendered.split("\n")),
     };
   }
@@ -571,14 +585,27 @@ async function buildMessage(
         ),
       };
     }
-    case "coach_session_start": {
+    case "coach_session_24h":
       return {
-        to: getCoachPhoneNumber(),
+        to: coachDestination(row),
         body: wrapCoachMessage(
-          `Coach reminder: ${rosterLabel} with ${parentDisplay} starts now (${sessionTimeText}). Get photos, videos, and sports drink ready.`
+          `⚽ Tomorrow: ${rosterLabel} (${parentDisplay}) at ${sessionTimeText}\n📸 Heads up: we need photos + video from this one. Think about which drills you'll film.`
         ),
       };
-    }
+    case "coach_session_6h":
+      return {
+        to: coachDestination(row),
+        body: wrapCoachMessage(
+          `⏰ In 6 hours: ${rosterLabel} (${parentDisplay}) at ${sessionTimeText}\n🔋 Charge your phone and clear some space. 📸🎥 Photos + video today!`
+        ),
+      };
+    case "coach_session_start":
+      return {
+        to: coachDestination(row),
+        body: wrapCoachMessage(
+          `🚨 Starting now: ${rosterLabel} (${parentDisplay}) at ${sessionTimeText} ⚽\n🎥 Get VIDEO + 📸 PHOTOS: a few action shots and a clip of every drill. Families love seeing them!`
+        ),
+      };
     case "parent_session_plus_120m": {
       const parentPhone = normalizeUsPhoneNumber(row.parent_phone);
       if (!parentPhone) return null;
@@ -894,6 +921,10 @@ async function processDueReminders(
         )
         ELSE NULL
       END as roster_player_names,
+      (
+        SELECT st.phone FROM crm_staff st
+        WHERE st.id = COALESCE(s.coach_id, fs.coach_id)
+      ) as coach_phone,
       (
         SELECT COUNT(*)::int
         FROM (

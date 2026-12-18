@@ -31,6 +31,8 @@ export type ReminderType =
   | 'session_24h'
   | 'session_6h'
   | 'session_start'
+  | 'coach_session_24h'
+  | 'coach_session_6h'
   | 'coach_session_start'
   | 'coach_session_plus_60m'
   | 'parent_session_plus_120m'

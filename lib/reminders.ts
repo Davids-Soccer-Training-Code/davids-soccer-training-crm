@@ -32,6 +32,8 @@ export const SESSION_REMINDER_INTERVALS = [
   { type: "session_24h", offsetMinutes: -24 * 60 },
   { type: "session_6h", offsetMinutes: -6 * 60 },
   { type: "session_start", offsetMinutes: 0 },
+  { type: "coach_session_24h", offsetMinutes: -24 * 60 },
+  { type: "coach_session_6h", offsetMinutes: -6 * 60 },
   { type: "coach_session_start", offsetMinutes: 0 },
   { type: "parent_session_plus_120m", offsetMinutes: 180 },
 ] as const;
@@ -55,7 +57,11 @@ export type SessionReminderType = (typeof SESSION_REMINDER_INTERVALS)[number]["t
  * Intervals that text the coach rather than the parent. These are scheduled
  * once per session (off the host parent), never once per attending family.
  */
-export const COACH_SESSION_REMINDER_TYPES = new Set<string>(["coach_session_start"]);
+export const COACH_SESSION_REMINDER_TYPES = new Set<string>([
+  "coach_session_24h",
+  "coach_session_6h",
+  "coach_session_start",
+]);
 
 export async function createSessionReminders(
   parentId: number,

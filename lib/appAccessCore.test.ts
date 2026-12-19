@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   buildInviteEmail,
+  buildInviteSms,
   formatNameList,
   generateTempPassword,
   normalizeContact,
@@ -94,4 +95,35 @@ test('normalizeContact reduces phone to its last 10 digits or null', () => {
   assert.equal(normalizeContact(null, '+1 (720) 612-2980').phone, '7206122980');
   assert.equal(normalizeContact(null, '612-2980').phone, null);
   assert.equal(normalizeContact(null, null).phone, null);
+});
+
+test('parent invite text carries login link, email, temp password and kids', () => {
+  const sms = buildInviteSms({
+    kind: 'parent',
+    name: 'Jamie Rivera',
+    email: 'jamie@example.test',
+    tempPassword: 'Abc234defG',
+    playerNames: ['Ava', 'Ben'],
+    loginUrl: 'https://app.example.test/login',
+  });
+  assert.match(sms, /^⚽ David's Soccer Training\n/);
+  assert.match(sms, /Hi Jamie!/);
+  assert.match(sms, /Log in: https:\/\/app\.example\.test\/login\n/);
+  assert.match(sms, /Email: jamie@example\.test\n/);
+  assert.match(sms, /Temporary password: Abc234defG \(works for 7 days\)/);
+  assert.match(sms, /Ava and Ben/);
+  assert.match(sms, /Text or call Coach David at 720-612-2979/);
+});
+
+test('staff invite text says coach login and skips the kids sentence', () => {
+  const sms = buildInviteSms({
+    kind: 'staff',
+    name: 'Coach Sam',
+    email: 'sam@example.test',
+    tempPassword: 'Abc234defG',
+    playerNames: [],
+    loginUrl: 'https://app.example.test/login',
+  });
+  assert.match(sms, /coach login/);
+  assert.doesNotMatch(sms, /details about/);
 });

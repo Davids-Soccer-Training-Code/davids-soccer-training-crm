@@ -1,4 +1,5 @@
 import { randomInt } from 'node:crypto';
+import { wrapParentSms } from './parent-sms';
 
 export type AppAccessKind = 'parent' | 'staff';
 
@@ -58,8 +59,7 @@ export type InviteEmailInput = {
   loginUrl: string;
 };
 
-export function buildInviteEmail(input: InviteEmailInput) {
-  const hi = `Hi ${firstName(input.name)},`;
+function inviteCopy(input: InviteEmailInput) {
   const intro =
     input.kind === 'parent'
       ? "Coach David set up your training app account."
@@ -69,6 +69,12 @@ export function buildInviteEmail(input: InviteEmailInput) {
     input.kind === 'parent' && kids
       ? `After logging in you'll pick your own password and fill in a few details about ${kids}.`
       : "After logging in you'll pick your own password.";
+  return { intro, after };
+}
+
+export function buildInviteEmail(input: InviteEmailInput) {
+  const hi = `Hi ${firstName(input.name)},`;
+  const { intro, after } = inviteCopy(input);
 
   const text = [
     hi,
@@ -94,4 +100,16 @@ export function buildInviteEmail(input: InviteEmailInput) {
 <p>${escapeHtml(after)}</p>`.trim();
 
   return { subject: "Your David's Soccer Training app account", text, html };
+}
+
+/** The same login details as the email, as a text to their phone. */
+export function buildInviteSms(input: InviteEmailInput): string {
+  const { intro, after } = inviteCopy(input);
+  return wrapParentSms([
+    `👋 Hi ${firstName(input.name)}! ${intro}`,
+    `Log in: ${input.loginUrl}`,
+    `Email: ${input.email}`,
+    `Temporary password: ${input.tempPassword} (works for ${TEMP_PASSWORD_TTL_DAYS} days)`,
+    after,
+  ]);
 }

@@ -49,8 +49,10 @@ export async function POST(_req: NextRequest, ctx: Ctx) {
       status,
       emailSent: result.emailSent,
       emailError: result.emailError,
-      // Shown once so it can be texted by hand; only when the email failed.
-      tempPassword: result.emailSent ? null : result.tempPassword,
+      textedTo: result.textedTo,
+      textError: result.textError,
+      // Shown once so it can be sent by hand; only when neither the email nor the text went.
+      tempPassword: result.emailSent || result.textedTo ? null : result.tempPassword,
     });
   } catch (error) {
     return fail(error);

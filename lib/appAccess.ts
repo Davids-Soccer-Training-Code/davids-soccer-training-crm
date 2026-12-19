@@ -1,8 +1,10 @@
 import bcrypt from 'bcryptjs';
 import { getClient, query } from '@/lib/db';
 import { sendEmail } from '@/lib/email';
+import { normalizeUsPhoneNumber, sendSmsViaTwilio } from '@/lib/twilio';
 import {
   buildInviteEmail,
+  buildInviteSms,
   generateTempPassword,
   normalizeContact,
   TEMP_PASSWORD_TTL_DAYS,
@@ -138,20 +140,53 @@ export async function grantAppAccess(kind: AppAccessKind, id: number, loginUrl: 
     client.release();
   }
 
-  const mail = buildInviteEmail({
+  const invite = {
     kind,
     name: subject.name,
     email: subject.email,
     tempPassword,
     playerNames: subject.playerNames,
     loginUrl,
-  });
+  };
+  const mail = buildInviteEmail(invite);
+  const to = subject.email;
+
+  // Email and text are sent independently: either one reaching them is enough.
+  const [email, text] = await Promise.all([
+    sendEmail({ to, subject: mail.subject, html: mail.html, text: mail.text })
+      .then(() => ({ sent: true, error: null as string | null }))
+      .catch((error: Error) => {
+        console.error('App access invite email failed', { kind, id, message: error.message });
+        return { sent: false, error: error.message };
+      }),
+    sendInviteText(subject.phone, buildInviteSms(invite), kind, id),
+  ]);
+
+  return {
+    tempPassword,
+    emailSent: email.sent,
+    emailError: email.error,
+    textedTo: text.sent ? subject.phone : null,
+    textError: text.error,
+  };
+}
+
+/** No phone (or one Twilio can't use) is not an error: the email still went. */
+async function sendInviteText(
+  phone: string | null,
+  body: string,
+  kind: AppAccessKind,
+  id: number
+): Promise<{ sent: boolean; error: string | null }> {
+  if (!normalizeUsPhoneNumber(phone)) return { sent: false, error: null };
   try {
-    await sendEmail({ to: subject.email, subject: mail.subject, html: mail.html, text: mail.text });
-    return { tempPassword, emailSent: true, emailError: null as string | null };
+    const result = await sendSmsViaTwilio(phone!, body);
+    if (result.ok) return { sent: true, error: null };
+    console.error('App access invite text failed', { kind, id, message: result.error });
+    return { sent: false, error: result.error ?? 'unknown error' };
   } catch (error) {
-    console.error('App access invite email failed', { kind, id, message: (error as Error).message });
-    return { tempPassword, emailSent: false, emailError: (error as Error).message };
+    console.error('App access invite text failed', { kind, id, message: (error as Error).message });
+    return { sent: false, error: (error as Error).message };
   }
 }
 

@@ -81,16 +81,25 @@ export default function AppAccessCard({ kind, id, email, compact = false }: Prop
       }
       if (body.status && typeof body.status === 'object') setStatus(body.status as Status);
       else await load();
-      if (body.emailSent) {
-        setNotice({ severity: 'success', text: `Emailed a temporary password to ${email}.` });
+      const textedTo = typeof body.textedTo === 'string' && body.textedTo ? body.textedTo : null;
+      const emailFailed = `The email failed (${String(body.emailError ?? 'unknown error')}).`;
+      const textFailed = body.textError ? ` The text failed (${String(body.textError)}).` : '';
+      if (body.emailSent && textedTo) {
+        setNotice({ severity: 'success', text: `Emailed ${email} and texted ${textedTo} the login and a temporary password.` });
+      } else if (body.emailSent) {
+        setNotice({
+          severity: textFailed ? 'warning' : 'success',
+          text: `Emailed a temporary password to ${email}.${textFailed}`,
+        });
+      } else if (textedTo) {
+        setNotice({ severity: 'warning', text: `${emailFailed} Texted the login and temporary password to ${textedTo} instead.` });
       } else {
         const temp = typeof body.tempPassword === 'string' && body.tempPassword ? body.tempPassword : null;
-        const reason = `The email failed (${String(body.emailError ?? 'unknown error')}).`;
         setNotice({
           severity: 'warning',
           text: temp
-            ? `${reason} Text them this temporary password instead. It is shown only once: ${temp}`
-            : `${reason} Use Resend to try again.`,
+            ? `${emailFailed}${textFailed} Send them this temporary password yourself. It is shown only once: ${temp}`
+            : `${emailFailed}${textFailed} Use Resend to try again.`,
         });
       }
     } catch {
@@ -166,7 +175,7 @@ export default function AppAccessCard({ kind, id, email, compact = false }: Prop
       </Box>
       {!email && (
         <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1 }}>
-          Add an email address first. The invite is sent by email.
+          Add an email address first. The invite is emailed, and also texted if they have a phone number.
         </Typography>
       )}
       {loadError && (
